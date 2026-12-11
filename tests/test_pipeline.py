@@ -11,7 +11,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from referral_triage.config import Settings
-from referral_triage.pipeline import ReferralPipeline
+from referral_triage.pipeline import ReferralPipeline, describe_error
 from referral_triage.schemas import (
     ClinicalExtraction,
     SourceCitation,
@@ -123,3 +123,35 @@ async def test_pipeline_routes_corrupt_file_to_failed_dlq(
     assert result is None
     assert (isolated_settings.failed_dir / "broken.xml").exists()
     assert (isolated_settings.failed_dir / "broken.xml.error.json").exists()
+    assert pipeline.last_error is not None
+    assert type(pipeline.last_error).__name__ == "DocumentParsingError"
+
+
+async def test_pipeline_keep_source_failure_exposes_error_and_leaves_file(
+    isolated_settings: Settings,
+    tmp_path: Path,
+) -> None:
+    corrupt = tmp_path / "broken.pdf"
+    corrupt.write_text("not a real document", encoding="utf-8")
+
+    dummy_decision = TriageDecision(
+        extracted_data=ClinicalExtraction(
+            chief_complaint="n/a",
+            history_of_present_illness="n/a",
+        ),
+        priority_tier="P4",
+        clinical_justification="n/a",
+        confidence_score=0.9,
+    )
+    pipeline = ReferralPipeline(settings=isolated_settings, agent=_make_stub_agent(dummy_decision))
+    result = await pipeline.process_file(corrupt, move_source=False)
+
+    assert result is None
+    assert corrupt.exists()
+    assert describe_error(pipeline.last_error).startswith("DocumentParsingError: ")
+
+
+def test_describe_error_keeps_only_first_line() -> None:
+    error = ValueError("1 validation error for TriageDecision\n  input_value='patient detail'")
+    assert describe_error(error) == "ValueError: 1 validation error for TriageDecision"
+    assert describe_error(TimeoutError()) == "TimeoutError"

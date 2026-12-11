@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -21,11 +22,23 @@ from referral_triage.parsers import parse_document
 from referral_triage.safety import apply_safety_checks
 from referral_triage.schemas import (
     AuditLogEntry,
-    DocumentParsingError,
     ReferralTriageResult,
     TriageDecision,
 )
 from referral_triage.store import StateStore, append_audit_log
+
+logger = logging.getLogger(__name__)
+
+
+def describe_error(error: BaseException) -> str:
+    """PHI-safe one-line error summary: exception type plus the first line of its message.
+
+    Later lines of model-validation errors can echo referral content, so they are
+    left to the 0600 `.error.json` sidecar and never logged or printed.
+    """
+    lines = str(error).strip().splitlines()
+    first_line = lines[0][:200] if lines else ""
+    return f"{type(error).__name__}: {first_line}" if first_line else type(error).__name__
 
 
 def compute_sha256(file_path: Path) -> str:
@@ -161,6 +174,8 @@ class ReferralPipeline:
         self.criteria = load_triage_criteria(self.settings.config_path)
         self.store = StateStore(self.settings.state_db_path)
         self.agent = agent if agent is not None else create_triage_agent(self.settings)
+        # Set when the most recent process_file call failed; None after success or a duplicate skip.
+        self.last_error: Optional[Exception] = None
 
     def _move_to_failed(
         self,
@@ -192,6 +207,7 @@ class ReferralPipeline:
         Returns ReferralTriageResult on success, or None if duplicate or failed.
         """
         started = time.perf_counter()
+        self.last_error = None
         if not file_path.exists():
             return None
 
@@ -200,6 +216,7 @@ class ReferralPipeline:
             if move_source and file_path.parent != self.settings.duplicates_dir:
                 dup_dest = self.settings.duplicates_dir / f"{sha256_hash[:8]}_{file_path.name}"
                 shutil.move(str(file_path), str(dup_dest))
+            logger.info("Skipped duplicate of an already processed referral: %s", file_path.name)
             return None
 
         if move_source and file_path.parent != self.settings.processing_dir:
@@ -224,7 +241,14 @@ class ReferralPipeline:
                 referral_id=referral_id,
                 confidence_threshold=self.settings.confidence_threshold,
             )
-        except (DocumentParsingError, Exception) as exc:
+        except Exception as exc:
+            self.last_error = exc
+            logger.warning(
+                "Failed to process %s (%s)%s",
+                working_path.name,
+                describe_error(exc),
+                "; moved to review_queue/failed/" if move_source else "",
+            )
             if move_source:
                 self._move_to_failed(working_path, sha256_hash, exc)
             else:

@@ -18,7 +18,7 @@ from rich.console import Console
 from rich.table import Table
 
 from referral_triage.config import Settings
-from referral_triage.pipeline import ReferralPipeline
+from referral_triage.pipeline import ReferralPipeline, describe_error
 from referral_triage.watcher import ReferralWatcher
 
 console = Console()
@@ -42,7 +42,14 @@ async def _run_single_file(file_path: Path, settings: Settings, copy_only: bool)
     pipeline = ReferralPipeline(settings=settings)
     result = await pipeline.process_file(file_path, move_source=not copy_only)
     if result is None:
-        console.print(f"[yellow]File was skipped as duplicate or moved to failed/: {file_path}[/yellow]")
+        if pipeline.last_error is not None:
+            console.print(f"[red]Processing failed[/red] for {file_path}: {describe_error(pipeline.last_error)}")
+            if not copy_only:
+                console.print(f"Source and error details moved to {settings.failed_dir}")
+        elif not file_path.exists() and copy_only:
+            console.print(f"[red]File not found[/red]: {file_path}")
+        else:
+            console.print(f"[yellow]Skipped: this exact file was already processed successfully[/yellow]: {file_path}")
         return 1
 
     table = Table(title=f"Referral Triage Result: {result.referral_id}")
