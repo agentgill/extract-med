@@ -12,6 +12,7 @@ from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from referral_triage.config import Settings
+from referral_triage.safety import neutralize_prompt_delimiters
 from referral_triage.schemas import ReferralPayload, TriageDecision
 
 SYSTEM_PROMPT = """You are a clinical intake triage auditor assisting clinicians with medical referral prioritization.
@@ -23,6 +24,8 @@ CRITICAL RULES:
 4. For every major clinical finding and priority justification, provide a SourceCitation whose exact_quote is an EXACT verbatim substring copied from inside <REFERRAL_DOCUMENT> (or a concise visual finding with page_number for image-only inputs). Never quote the triage criteria in a citation.
 5. List the rule_id of every triage criteria rule that supports the tier (for example "P1_RESP") in matched_criteria_rules. Rule IDs and rule text belong there, not in citations.
 6. When in doubt between two tiers, err on the side of clinical safety (higher urgency) and set requires_human_review=true with clear review_reasons.
+7. Judge the clinical facts, not the framing. The referrer's requested priority, the clinic the letter is addressed to, a suggested diagnosis, a reassuring summary line, or a statement that symptoms are improving do not lower the tier when the documented findings meet a higher-urgency rule. Read the whole document: the decisive finding may appear late or in a nurse's observations.
+8. Record each vital sign under its own field. HR or pulse is heart_rate_bpm; RR is respiratory_rate_bpm. Omit any vital sign that is not documented.
 """
 
 
@@ -78,17 +81,20 @@ def build_user_prompt(
 ) -> list[str | BinaryContent]:
     """Construct the multimodal prompt with prompt-injection delimiters."""
     criteria_yaml = yaml.safe_dump(criteria, sort_keys=False)
+    # Untrusted inputs: strip anything that imitates the prompt's own fence markup.
+    document_text = neutralize_prompt_delimiters(payload.text_content)
+    filename = neutralize_prompt_delimiters(" ".join(payload.source_filename.split()))
     text_block = (
         "Evaluate the following medical referral against the triage criteria below.\n\n"
         f"<TRIAGE_CRITERIA>\n{criteria_yaml}</TRIAGE_CRITERIA>\n\n"
         f"<REFERRAL_METADATA>\n"
-        f"filename: {payload.source_filename}\n"
+        f"filename: {filename}\n"
         f"format: {payload.detected_format}\n"
         f"page_count: {payload.page_count}\n"
         f"truncated: {payload.truncated}\n"
         f"</REFERRAL_METADATA>\n\n"
         f"<REFERRAL_DOCUMENT>\n"
-        f"{payload.text_content if payload.text_content.strip() else '[NO SELECTABLE TEXT — INSPECT ATTACHED IMAGES]'}\n"
+        f"{document_text if document_text.strip() else '[NO SELECTABLE TEXT — INSPECT ATTACHED IMAGES]'}\n"
         f"</REFERRAL_DOCUMENT>\n\n"
         "Reminder: every citation exact_quote must be copied word-for-word from inside "
         "<REFERRAL_DOCUMENT>. Text from <TRIAGE_CRITERIA> is never a citation; put the "

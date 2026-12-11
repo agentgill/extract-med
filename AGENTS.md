@@ -74,7 +74,7 @@ These are the reason the project exists. Changing any of them needs an explicit 
 
 1. **Guardrails only escalate.** `apply_safety_checks` forces P1 for SpO2 < 90, systolic BP < 90, heart rate > 140 or < 40, respiratory rate > 30. Nothing in code may lower a tier the model assigned.
 2. **Human review is forced** for: any P1, confidence < 0.85, truncated documents, vision-only inputs (no selectable text), any safety override, text referrals with no citations, and any citation whose `exact_quote` is not a whitespace-normalized, case-insensitive substring of the source text.
-3. **Referral content is untrusted input.** It stays inside the `<REFERRAL_DOCUMENT>` delimiters in `build_user_prompt`, and the system prompt tells the model to ignore instructions inside it. Never interpolate document text anywhere else in the prompt.
+3. **Referral content is untrusted input.** It stays inside the `<REFERRAL_DOCUMENT>` delimiters in `build_user_prompt`, and the system prompt tells the model to ignore instructions inside it. Never interpolate document text anywhere else in the prompt. Document text and the filename pass through `neutralize_prompt_delimiters` first, so a document cannot fake the closing fence, and any referral containing fence markup is forced to human review.
 4. **XML parsing stays hardened**: `resolve_entities=False, no_network=True` in `_parse_ccda_xml`.
 5. **Zero egress.** The only network call is to the local LLM endpoint. Do not add cloud APIs, telemetry, or remote logging.
 6. **PHI hygiene.** Output files, the audit log, and the state DB are written with `0600` permissions (`_write_secure_text`, `append_audit_log`), and every referral document the pipeline moves or copies is set to `0600` (`_restrict_to_owner`). Notifications and log lines carry only the referral ID and tier, never patient details. Keep new logging to the same standard.
@@ -92,6 +92,8 @@ These are the reason the project exists. Changing any of them needs an explicit 
 - **Ollama ignores `max_completion_tokens`.** The output cap only works through the legacy `max_tokens` key, which `build_model_settings` in `agent.py` sends via `extra_body`. Inference is also bounded by `llm_request_timeout_seconds` and `inference_timeout_seconds` in `Settings`.
 - **Thinking is disabled** (`llm_disable_thinking`, sent as `reasoning_effort="none"`). With it on, MedGemma spends thousands of tokens reasoning before the JSON and structured output is far less reliable.
 - **The default suite cannot catch model-behavior regressions**, because it stubs the model. After touching `agent.py`, `schemas.py`, or `config/triage_criteria.yaml`, run `REFERRAL_LIVE_TESTS=1 pytest tests/test_live_smoke.py` and `python tests/run_evaluation.py --mode live` (about 90 seconds together).
+- **Do not force every `VitalSigns` key to be required.** It was tried to stop heart rate being filed under `respiratory_rate_bpm`; the model then stalled midway through the null keys and most cases hit the token cap. The misfiling is handled by system-prompt rule 8 instead.
+- **Model confidence is not a usable signal.** On the hard benchmark it stays between 0.90 and 1.00, including on every wrong answer, so the 0.85 review threshold never fires. Do not rely on it for safety.
 - **PDF vision fallback** triggers when average words per page is below `pdf_min_words_per_page` (30); pages are rendered at 150 DPI, capped at `max_vision_pages` (10). Text is capped at `max_text_chars` (24,000). Either cap sets `truncated=True`.
 
 ## Testing conventions

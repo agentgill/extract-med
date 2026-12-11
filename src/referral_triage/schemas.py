@@ -52,7 +52,7 @@ class VitalSigns(BaseModel):
     """Extracted physiological measurements with sanity bounds."""
 
     heart_rate_bpm: Optional[int] = Field(
-        default=None, ge=20, le=300, description="Heart rate in beats per minute"
+        default=None, ge=20, le=300, description="Heart rate or pulse (HR) in beats per minute; null if not documented"
     )
     blood_pressure_systolic: Optional[int] = Field(
         default=None, ge=40, le=300, description="Systolic blood pressure in mmHg"
@@ -61,7 +61,10 @@ class VitalSigns(BaseModel):
         default=None, ge=20, le=200, description="Diastolic blood pressure in mmHg"
     )
     respiratory_rate_bpm: Optional[int] = Field(
-        default=None, ge=4, le=80, description="Respiratory rate in breaths per minute"
+        default=None,
+        ge=4,
+        le=80,
+        description="Respiratory rate (RR) in breaths per minute, never the heart rate or pulse; null if not documented",
     )
     spo2_percent: Optional[float] = Field(
         default=None,

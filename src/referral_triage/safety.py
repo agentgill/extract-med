@@ -11,6 +11,23 @@ from referral_triage.schemas import (
 )
 
 
+PROMPT_DELIMITER_TAGS = ("REFERRAL_DOCUMENT", "REFERRAL_METADATA", "TRIAGE_CRITERIA")
+_PROMPT_DELIMITER_PATTERN = re.compile(
+    r"<\s*/?\s*(?:" + "|".join(PROMPT_DELIMITER_TAGS) + r")\b[^>]*>",
+    re.IGNORECASE,
+)
+
+
+def contains_prompt_delimiters(text: str) -> bool:
+    """True if untrusted text contains the markup the prompt uses to fence it."""
+    return bool(_PROMPT_DELIMITER_PATTERN.search(text))
+
+
+def neutralize_prompt_delimiters(text: str) -> str:
+    """Replace prompt-fence markup in untrusted text so it cannot close the fence early."""
+    return _PROMPT_DELIMITER_PATTERN.sub("[prompt-delimiter markup removed]", text)
+
+
 def _normalize_whitespace(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().casefold()
 
@@ -100,6 +117,10 @@ def apply_safety_checks(
     if payload.truncated:
         requires_human_review = True
         review_reasons.append("Source document exceeded page/character cap and was truncated")
+
+    if contains_prompt_delimiters(payload.text_content) or contains_prompt_delimiters(payload.source_filename):
+        requires_human_review = True
+        review_reasons.append("Referral contains prompt-delimiter markup (possible prompt injection)")
 
     if not payload.text_content.strip() and payload.image_buffers:
         requires_human_review = True
