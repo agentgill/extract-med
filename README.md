@@ -36,7 +36,8 @@ python tests/run_evaluation.py --mode mock
 
 ```bash
 # Requires Ollama v0.40.20+ (start `ollama serve` only if Ollama is not already running)
-ollama pull medgemma2
+ollama pull medgemma2:26b   # default; about 19 GB on disk, 18-26 GB of memory while loaded
+# Smaller and lighter, but under-triages more hard cases: ollama pull medgemma2 && export REFERRAL_MODEL=medgemma2
 
 # Verify endpoint
 referral-triage health

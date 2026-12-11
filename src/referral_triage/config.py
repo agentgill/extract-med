@@ -16,7 +16,7 @@ class Settings:
 
     base_dir: Path = field(default_factory=lambda: Path.cwd())
     model_name: str = field(
-        default_factory=lambda: os.environ.get("REFERRAL_MODEL", "medgemma2")
+        default_factory=lambda: os.environ.get("REFERRAL_MODEL", "medgemma2:26b")
     )
     llm_base_url: str = field(
         default_factory=lambda: os.environ.get(

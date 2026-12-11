@@ -25,7 +25,7 @@ pytest tests/test_safety.py::test_physiological_guardrail_overrides_hypoxia_to_p
 
 # 20-case evaluation harness
 python tests/run_evaluation.py --mode mock   # offline; exercises the safety layer only, not the LLM
-python tests/run_evaluation.py --mode live   # needs Ollama with medgemma2 pulled
+python tests/run_evaluation.py --mode live   # needs Ollama with medgemma2:26b pulled
 python tests/run_hard_evaluation.py         # live only; 21 harder cases (long, ambiguous, conflicting, injection, scans), about 2.5 minutes
 
 # Opt-in live smoke tests: real pipeline on four fixtures, about 30 seconds, needs Ollama
@@ -36,6 +36,8 @@ referral-triage health
 referral-triage process tests/fixtures/synthetic_referral_p1.pdf --keep-source
 referral-triage watch
 ```
+
+The default model is `medgemma2:26b` (about 19 GB on disk, 18-26 GB of memory while loaded). On the hard benchmark it reached 19/21 acceptable against 16-17/21 for the 8B `medgemma2`, at similar speed; set `REFERRAL_MODEL=medgemma2` to use the smaller one. Ollama keeps a model in memory for a few minutes after use; run `ollama stop medgemma2:26b` to release it straight away.
 
 Global CLI flags: `--base-dir`, `--model`, `--base-url`. Environment overrides: `REFERRAL_MODEL`, `REFERRAL_LLM_BASE_URL`, `REFERRAL_LLM_API_KEY`.
 

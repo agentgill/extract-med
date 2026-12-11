@@ -34,7 +34,7 @@ def _check_runtime_health(settings: Settings) -> int:
             return 0
     except urllib.error.URLError as exc:
         console.print(f"[red]Unreachable[/red]: {exc}")
-        console.print("Start Ollama with `ollama serve` (if not already running) and pull `ollama pull medgemma2`, or launch `litert-lm serve`.")
+        console.print(f"Start Ollama with `ollama serve` (if not already running) and pull `ollama pull {settings.model_name}`, or launch `litert-lm serve`.")
         return 1
 
 
