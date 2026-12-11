@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from typing import Any, Sequence
 
 from referral_triage.schemas import (
     ReferralPayload,
@@ -26,6 +28,99 @@ def contains_prompt_delimiters(text: str) -> bool:
 def neutralize_prompt_delimiters(text: str) -> str:
     """Replace prompt-fence markup in untrusted text so it cannot close the fence early."""
     return _PROMPT_DELIMITER_PATTERN.sub("[prompt-delimiter markup removed]", text)
+
+
+TIER_RANK = {"P1": 1, "P2": 2, "P3": 3, "P4": 4}
+
+# Rule IDs the vital-sign guardrails append; they must exist in triage_criteria.yaml.
+GUARDRAIL_RULE_IDS = frozenset({"P1_RESP", "P1_SEPSIS", "P1_CARDIO"})
+
+_NEGATION_PATTERN = re.compile(
+    r"\b(no|not|nil|none|denies|denied|deny|without|never|negative for|absence of|absent|free of|"
+    r"rule out|ruled out|excluded?|unlikely)\b",
+    re.IGNORECASE,
+)
+_CLAUSE_BOUNDARIES = ".;:!?\n"
+
+
+@dataclass(frozen=True)
+class RedFlagRule:
+    """A deterministic phrase rule; see config/red_flags.yaml."""
+
+    rule_id: str
+    description: str
+    minimum_tier: str
+    related_rule: str
+    patterns: tuple[re.Pattern[str], ...]
+    requires_any: tuple[re.Pattern[str], ...] = ()
+
+
+@dataclass(frozen=True)
+class RedFlagMatch:
+    rule: RedFlagRule
+    phrase: str
+
+
+def compile_red_flag_rules(raw_rules: Sequence[dict[str, Any]]) -> tuple[RedFlagRule, ...]:
+    """Validate and compile red-flag definitions loaded from YAML."""
+    compiled: list[RedFlagRule] = []
+    for raw in raw_rules:
+        rule_id = str(raw.get("id", "")).strip()
+        minimum_tier = str(raw.get("minimum_tier", "")).strip()
+        patterns = raw.get("patterns") or []
+        if not rule_id or minimum_tier not in TIER_RANK or not patterns:
+            raise ValueError(f"Invalid red-flag rule: {raw!r}")
+        compiled.append(
+            RedFlagRule(
+                rule_id=rule_id,
+                description=str(raw.get("description", rule_id)),
+                minimum_tier=minimum_tier,
+                related_rule=str(raw.get("related_rule", "")),
+                patterns=tuple(re.compile(p, re.IGNORECASE) for p in patterns),
+                requires_any=tuple(re.compile(p, re.IGNORECASE) for p in raw.get("requires_any") or []),
+            )
+        )
+    return tuple(compiled)
+
+
+def _is_negated(text: str, start: int) -> bool:
+    """True if a negation word precedes position `start` within the same clause."""
+    clause_start = max(text.rfind(boundary, 0, start) for boundary in _CLAUSE_BOUNDARIES) + 1
+    return bool(_NEGATION_PATTERN.search(text[clause_start:start]))
+
+
+def detect_red_flags(text: str, rules: Sequence[RedFlagRule]) -> list[RedFlagMatch]:
+    """Return the first non-negated match for each red-flag rule found in `text`."""
+    haystack = re.sub(r"[ \t\r\f\v]*\n[ \t\r\f\v]*", "\n", text)
+    haystack = re.sub(r"[ \t]+", " ", haystack)
+    matches: list[RedFlagMatch] = []
+    for rule in rules:
+        if rule.requires_any and not any(p.search(haystack) for p in rule.requires_any):
+            continue
+        found = None
+        for pattern in rule.patterns:
+            for m in pattern.finditer(haystack):
+                if not _is_negated(haystack, m.start()):
+                    found = m
+                    break
+            if found:
+                break
+        if found:
+            matches.append(RedFlagMatch(rule=rule, phrase=" ".join(found.group(0).split())[:80]))
+    return matches
+
+
+def _extraction_text(decision: TriageDecision) -> str:
+    """Model-extracted clinical text, used for red-flag checks when there is no source text."""
+    ex = decision.extracted_data
+    parts = [
+        ex.chief_complaint,
+        ex.history_of_present_illness,
+        *ex.red_flag_symptoms,
+        *ex.key_lab_or_imaging_findings,
+        *(c.exact_quote for c in decision.citations),
+    ]
+    return ". ".join(part for part in parts if part)
 
 
 def _normalize_whitespace(text: str) -> str:
@@ -66,6 +161,7 @@ def apply_safety_checks(
     payload: ReferralPayload,
     referral_id: str,
     confidence_threshold: float = 0.85,
+    red_flag_rules: Sequence[RedFlagRule] = (),
 ) -> ReferralTriageResult:
     """Assemble ReferralTriageResult and apply deterministic clinical safety overrides."""
     overrides: list[str] = []
@@ -113,6 +209,17 @@ def apply_safety_checks(
                 priority_tier = "P1"
             if "P1_RESP" not in matched_rules:
                 matched_rules.append("P1_RESP")
+
+    # Deterministic red flags: never change the tier, only force review when the final
+    # tier is less urgent than the matched rule's minimum.
+    red_flag_source = payload.text_content if payload.text_content.strip() else _extraction_text(decision)
+    for match in detect_red_flags(red_flag_source, red_flag_rules):
+        if TIER_RANK[priority_tier] > TIER_RANK[match.rule.minimum_tier]:
+            requires_human_review = True
+            review_reasons.append(
+                f"Red flag {match.rule.rule_id} ({match.rule.description}): \"{match.phrase}\" found, "
+                f"but tier is {priority_tier}; expected {match.rule.minimum_tier} or more urgent"
+            )
 
     if payload.truncated:
         requires_human_review = True

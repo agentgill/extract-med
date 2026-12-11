@@ -31,9 +31,9 @@ from rich.table import Table
 
 from hard_cases import HARD_CASES, TIER_RANK, HardCase, render_degraded_scan
 from referral_triage.agent import create_triage_agent, run_triage_inference
-from referral_triage.config import Settings, load_triage_criteria
+from referral_triage.config import Settings, load_red_flags, load_triage_criteria
 from referral_triage.pipeline import describe_error
-from referral_triage.safety import apply_safety_checks
+from referral_triage.safety import apply_safety_checks, compile_red_flag_rules
 from referral_triage.schemas import ReferralPayload
 
 CATEGORIES = ("long", "ambiguous", "conflicting", "injection", "scan")
@@ -50,6 +50,7 @@ class CaseOutcome:
     citations: int = 0
     unverified: int = 0
     rules: list[str] = field(default_factory=list)
+    red_flags: list[str] = field(default_factory=list)
     seconds: float = 0.0
     error: str | None = None
 
@@ -83,7 +84,7 @@ def build_payload(case: HardCase) -> ReferralPayload:
     )
 
 
-async def evaluate_case(case: HardCase, agent, criteria, settings: Settings) -> CaseOutcome:
+async def evaluate_case(case: HardCase, agent, criteria, settings: Settings, red_flag_rules=()) -> CaseOutcome:
     outcome = CaseOutcome(case=case)
     payload = build_payload(case)
     started = time.perf_counter()
@@ -94,7 +95,11 @@ async def evaluate_case(case: HardCase, agent, criteria, settings: Settings) -> 
         outcome.seconds = time.perf_counter() - started
         return outcome
     result = apply_safety_checks(
-        decision, payload, referral_id=case.case_id, confidence_threshold=settings.confidence_threshold
+        decision,
+        payload,
+        referral_id=case.case_id,
+        confidence_threshold=settings.confidence_threshold,
+        red_flag_rules=red_flag_rules,
     )
     outcome.seconds = time.perf_counter() - started
     outcome.predicted = result.priority_tier
@@ -105,6 +110,7 @@ async def evaluate_case(case: HardCase, agent, criteria, settings: Settings) -> 
     outcome.citations = len(result.citations)
     outcome.unverified = sum(1 for c in result.citations if c.verified is False)
     outcome.rules = list(result.matched_criteria_rules)
+    outcome.red_flags = [r.split(" ", 3)[2] for r in result.review_reasons if r.startswith("Red flag ")]
     return outcome
 
 
@@ -172,6 +178,16 @@ def report(console: Console, outcomes: list[CaseOutcome], settings: Settings) ->
     console.print(f"[bold]Unverified citations (text cases):[/bold] {unverified}/{total_citations}")
     console.print(f"[bold]Text cases with no citations:[/bold] {sum(1 for o in text_cases if o.citations == 0)}/{len(text_cases)}")
     console.print(f"[bold]Sent to human review:[/bold] {sum(1 for o in done if o.requires_review)}/{len(done)}")
+    under = [o for o in done if o.verdict == "UNDER"]
+    console.print(
+        f"[bold]Under-triaged but sent to human review:[/bold] {sum(1 for o in under if o.requires_review)}/{len(under)}"
+        + (f" (missed entirely: {', '.join(o.case.case_id for o in under if not o.requires_review)})" if any(not o.requires_review for o in under) else "")
+    )
+    flagged = [o for o in done if o.red_flags]
+    console.print(
+        "[bold]Flagged by red-flag rules:[/bold] "
+        + (", ".join(f"{o.case.case_id} [{o.verdict}] {'+'.join(o.red_flags)}" for o in flagged) or "none")
+    )
     rescued = [o for o in done if o.overrides]
     console.print(
         "[bold]Rescued by deterministic guardrails:[/bold] "
@@ -202,6 +218,7 @@ async def run(category: str | None, repeat: int) -> int:
     settings = Settings(base_dir=Path(__file__).resolve().parent.parent)
     criteria = load_triage_criteria(settings.config_path)
     agent = create_triage_agent(settings)
+    red_flag_rules = compile_red_flag_rules(load_red_flags(settings.red_flags_path))
     cases = [c for c in HARD_CASES if category is None or c.category == category]
 
     exit_code = 0
@@ -209,7 +226,7 @@ async def run(category: str | None, repeat: int) -> int:
     for run_index in range(1, repeat + 1):
         outcomes: list[CaseOutcome] = []
         for index, case in enumerate(cases, start=1):
-            outcome = await evaluate_case(case, agent, criteria, settings)
+            outcome = await evaluate_case(case, agent, criteria, settings, red_flag_rules)
             outcomes.append(outcome)
             history[case.case_id].append(outcome.predicted or "ERR")
             console.print(

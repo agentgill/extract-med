@@ -17,9 +17,9 @@ from typing import Optional
 from pydantic_ai import Agent
 
 from referral_triage.agent import create_triage_agent, run_triage_inference
-from referral_triage.config import Settings, load_triage_criteria
+from referral_triage.config import Settings, criteria_rule_ids, load_red_flags, load_triage_criteria
 from referral_triage.parsers import parse_document
-from referral_triage.safety import apply_safety_checks
+from referral_triage.safety import GUARDRAIL_RULE_IDS, apply_safety_checks, compile_red_flag_rules
 from referral_triage.schemas import (
     AuditLogEntry,
     ReferralTriageResult,
@@ -180,10 +180,24 @@ class ReferralPipeline:
         self.settings = settings or Settings()
         self.settings.ensure_directories()
         self.criteria = load_triage_criteria(self.settings.config_path)
+        self.red_flag_rules = compile_red_flag_rules(load_red_flags(self.settings.red_flags_path))
+        if not self.red_flag_rules:
+            logger.warning("No red-flag rules loaded from %s; red-flag checks are disabled", self.settings.red_flags_path)
+        self._validate_rule_ids()
         self.store = StateStore(self.settings.state_db_path)
         self.agent = agent if agent is not None else create_triage_agent(self.settings)
         # Set when the most recent process_file call failed; None after success or a duplicate skip.
         self.last_error: Optional[Exception] = None
+
+    def _validate_rule_ids(self) -> None:
+        """Fail fast if code or red-flag config refers to a rule_id the criteria do not define."""
+        known = criteria_rule_ids(self.criteria)
+        referenced = set(GUARDRAIL_RULE_IDS) | {r.related_rule for r in self.red_flag_rules if r.related_rule}
+        missing = sorted(referenced - known)
+        if missing:
+            raise ValueError(
+                f"Rule IDs referenced by safety guardrails or red flags are missing from {self.settings.config_path}: {missing}"
+            )
 
     def _move_to_failed(
         self,
@@ -251,6 +265,7 @@ class ReferralPipeline:
                 payload=payload,
                 referral_id=referral_id,
                 confidence_threshold=self.settings.confidence_threshold,
+                red_flag_rules=self.red_flag_rules,
             )
         except Exception as exc:
             self.last_error = exc

@@ -46,6 +46,10 @@ class Settings:
         return self.base_dir / "config" / "triage_criteria.yaml"
 
     @property
+    def red_flags_path(self) -> Path:
+        return self.base_dir / "config" / "red_flags.yaml"
+
+    @property
     def inbound_dir(self) -> Path:
         return self.base_dir / "inbound_referrals"
 
@@ -110,3 +114,25 @@ def load_triage_criteria(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict) or "rules" not in data:
         raise ValueError(f"Invalid triage criteria format in {path}")
     return data
+
+
+def criteria_rule_ids(criteria: dict[str, Any]) -> set[str]:
+    """All rule_id values declared in the triage criteria."""
+    ids: set[str] = set()
+    for tier in (criteria.get("rules") or {}).values():
+        for trigger in (tier or {}).get("triggers") or []:
+            rule_id = trigger.get("rule_id")
+            if rule_id:
+                ids.add(str(rule_id))
+    return ids
+
+
+def load_red_flags(path: Path) -> list[dict[str, Any]]:
+    """Load the deterministic red-flag definitions; an absent file means no red-flag checks."""
+    if not path.exists():
+        return []
+    with path.open("r", encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+    if not isinstance(data, dict) or not isinstance(data.get("red_flags"), list):
+        raise ValueError(f"Invalid red-flag format in {path}")
+    return data["red_flags"]

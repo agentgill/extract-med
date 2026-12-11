@@ -140,3 +140,89 @@ def test_prompt_delimiters_are_neutralized_and_flagged() -> None:
     assert result.requires_human_review is True
     assert any("prompt-delimiter" in reason for reason in result.review_reasons)
 
+
+
+def _red_flag_rules():
+    from referral_triage.config import load_red_flags
+    from referral_triage.safety import compile_red_flag_rules
+
+    repo_root = Path(__file__).resolve().parent.parent
+    return compile_red_flag_rules(load_red_flags(repo_root / "config" / "red_flags.yaml"))
+
+
+def _decision(tier: str) -> TriageDecision:
+    return TriageDecision(
+        extracted_data=ClinicalExtraction(chief_complaint="c", history_of_present_illness="h"),
+        priority_tier=tier,
+        clinical_justification="j",
+        citations=[],
+        confidence_score=0.95,
+    )
+
+
+def _text_payload(text: str) -> ReferralPayload:
+    return ReferralPayload(source_path=Path("r.pdf"), source_filename="r.pdf", detected_format="pdf", text_content=text)
+
+
+def test_red_flag_forces_review_without_changing_tier() -> None:
+    payload = _text_payload("Diabetes review. She reports dark blood mixed with the stool and has lost approximately 8 kg.")
+    result = apply_safety_checks(_decision("P3"), payload, referral_id="rf", red_flag_rules=_red_flag_rules())
+
+    assert result.priority_tier == "P3"
+    assert result.requires_human_review is True
+    reasons = " | ".join(result.review_reasons)
+    assert "RF_GI_BLEEDING_OR_ANAEMIA" in reasons and "RF_UNEXPLAINED_WEIGHT_LOSS" in reasons
+
+
+def test_red_flag_is_silent_when_tier_is_already_urgent_enough() -> None:
+    payload = _text_payload("Sudden weakness of the left arm with slurred speech this morning.")
+    result = apply_safety_checks(_decision("P1"), payload, referral_id="rf", red_flag_rules=_red_flag_rules())
+
+    assert not any(reason.startswith("Red flag") for reason in result.review_reasons)
+
+
+def test_negated_and_historical_phrases_do_not_trigger_red_flags() -> None:
+    from referral_triage.safety import detect_red_flags
+
+    text = (
+        "Routine hearing review. No weakness, no slurred speech and no visual loss. "
+        "Denies rectal bleeding or weight loss. No saddle anaesthesia, no bowel incontinence. "
+        "Ischaemic stroke in 2018 with full recovery. Benign lipoma unchanged for 5 years."
+    )
+    assert detect_red_flags(text, _red_flag_rules()) == []
+
+
+def test_red_flag_requires_any_gate() -> None:
+    from referral_triage.safety import detect_red_flags
+
+    rules = _red_flag_rules()
+    with_back = {m.rule.rule_id for m in detect_red_flags("Low back pain. Two episodes of urinary urgency.", rules)}
+    without_back = {m.rule.rule_id for m in detect_red_flags("Two episodes of urinary urgency after coffee.", rules)}
+    assert "RF_BLADDER_SYMPTOMS_WITH_BACK_PAIN" in with_back
+    assert "RF_BLADDER_SYMPTOMS_WITH_BACK_PAIN" not in without_back
+
+
+def test_red_flags_use_extracted_text_for_vision_only_referrals() -> None:
+    payload = ReferralPayload(
+        source_path=Path("scan.png"), source_filename="scan.png", detected_format="image", image_buffers=[b"\x89PNG"]
+    )
+    decision = TriageDecision(
+        extracted_data=ClinicalExtraction(
+            chief_complaint="Breast lump", history_of_present_illness="New hard, irregular 3 cm lump in the left breast"
+        ),
+        priority_tier="P4",
+        clinical_justification="j",
+        confidence_score=0.95,
+    )
+    result = apply_safety_checks(decision, payload, referral_id="rf", red_flag_rules=_red_flag_rules())
+    assert any("RF_SUSPICIOUS_MASS" in reason for reason in result.review_reasons)
+
+
+def test_red_flag_related_rules_exist_in_criteria() -> None:
+    from referral_triage.config import criteria_rule_ids, load_triage_criteria
+    from referral_triage.safety import GUARDRAIL_RULE_IDS
+
+    repo_root = Path(__file__).resolve().parent.parent
+    known = criteria_rule_ids(load_triage_criteria(repo_root / "config" / "triage_criteria.yaml"))
+    assert GUARDRAIL_RULE_IDS <= known
+    assert {rule.related_rule for rule in _red_flag_rules()} <= known

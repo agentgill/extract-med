@@ -47,10 +47,11 @@ def create_docx_fixture(path: Path) -> Path:
 
 @pytest.fixture
 def isolated_settings(tmp_path: Path) -> Settings:
-    """Create a temporary workspace with triage_criteria.yaml copied in."""
+    """Create a temporary workspace with the triage criteria and red-flag config copied in."""
     config_dir = tmp_path / "config"
     config_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO_ROOT / "config" / "triage_criteria.yaml", config_dir / "triage_criteria.yaml")
+    shutil.copy2(REPO_ROOT / "config" / "red_flags.yaml", config_dir / "red_flags.yaml")
     settings = Settings(
         base_dir=tmp_path,
         debounce_interval_seconds=0.05,

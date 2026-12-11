@@ -1,0 +1,130 @@
+# Deterministic red-flag phrases checked by safety.py, independently of the model.
+#
+# A match never changes the tier. If the final tier is LESS urgent than a matched
+# rule's minimum_tier, the referral is forced to human review with the reason recorded.
+# Phrases preceded by a negation in the same clause ("no", "denies", "without", ...) are ignored.
+#
+# patterns:      case-insensitive regular expressions; any one match triggers the rule
+# requires_any:  optional; the rule only applies if one of these also appears in the document
+# related_rule:  rule_id in triage_criteria.yaml that the red flag points to
+#
+# This file is NOT sent to the model. It needs clinical review before real-world use.
+version: "2026.1.0"
+red_flags:
+  - id: RF_FOCAL_NEURO
+    description: "Sudden focal neurological deficit"
+    minimum_tier: P1
+    related_rule: P1_NEURO
+    patterns:
+      - 'facial droop'
+      - 'droop(ing|ed)? of the (left|right) side of (her|his|the) face'
+      - 'slurred speech'
+      - 'hemiparesis'
+      - '(expressive|receptive) (dys|a)phasia'
+      - 'pronator drift'
+      - 'unable to speak'
+      - '(sudden|acute)(ly)?( onset)?( of)? [a-z ,-]{0,40}(weakness|numbness|loss of vision|visual loss)'
+  - id: RF_THUNDERCLAP_HEADACHE
+    description: "Thunderclap or worst-ever headache"
+    minimum_tier: P1
+    related_rule: P1_NEURO
+    patterns:
+      - 'thunderclap headache'
+      - 'worst headache of (his|her|my|their) life'
+  - id: RF_CAUDA_EQUINA
+    description: "Possible cauda equina syndrome"
+    minimum_tier: P1
+    related_rule: P1_NEURO
+    patterns:
+      - 'saddle (anaesthesia|anesthesia|numbness)'
+      - 'numbness around the (genitals|perineum|back passage|anus|saddle area)'
+      - 'urinary retention'
+      - 'unable to pass urine'
+      - '(bowel|faecal|fecal) incontinence'
+  - id: RF_ACUTE_CORONARY
+    description: "Possible acute coronary syndrome"
+    minimum_tier: P1
+    related_rule: P1_CARDIO
+    patterns:
+      - '(crushing|central|substernal|retrosternal) chest (pain|pressure)[^.]{0,80}(radiat|spreading|jaw|left arm|sweating|diaphoresis|clammy)'
+      - 'ST[- ](segment )?elevation'
+  - id: RF_EXERTIONAL_CHEST_PAIN
+    description: "Exertional chest pain or tightness (possible angina)"
+    minimum_tier: P2
+    related_rule: P1_CARDIO
+    patterns:
+      - 'chest (pain|tightness|pressure|discomfort)[^.]{0,80}(on exertion|exertional|when walking|walking uphill|climbing|on effort)'
+      - 'exertional chest (pain|tightness|pressure|discomfort)'
+  - id: RF_AIRWAY_BREATHING
+    description: "Severe respiratory distress"
+    minimum_tier: P1
+    related_rule: P1_RESP
+    patterns:
+      - 'stridor'
+      - 'severe respiratory distress'
+      - 'speaking in (short phrases|single words)'
+      - 'unable to (complete|finish) (a )?sentences?'
+  - id: RF_ALTERED_MENTAL_STATE
+    description: "New confusion or reduced consciousness"
+    minimum_tier: P2
+    related_rule: P1_SEPSIS
+    patterns:
+      - '(new|acute|acutely|sudden) (onset )?(confusion|confused)'
+      - 'drowsy and confused'
+      - 'not orientated to (time|place|person)'
+      - '(skin )?mottled'
+  - id: RF_GI_BLEEDING_OR_ANAEMIA
+    description: "Possible gastrointestinal malignancy (bleeding, anaemia, bowel change)"
+    minimum_tier: P2
+    related_rule: P2_ONCO
+    patterns:
+      - 'blood (mixed )?(in|with) (the |her |his |their )?stools?'
+      - 'rectal bleeding'
+      - 'mel(a)?ena'
+      - 'iron[- ]deficiency an(a)?emia'
+      - 'change in bowel habit'
+  - id: RF_UNEXPLAINED_WEIGHT_LOSS
+    description: "Unexplained weight loss"
+    minimum_tier: P2
+    related_rule: P2_ONCO
+    patterns:
+      - '(unintentional|unexplained|unintended) weight loss'
+      - 'lost (approximately |about |around |over |more than )?\d+(\.\d+)? ?kg'
+      - 'weight loss of (approximately |about |around |over )?\d+(\.\d+)? ?kg'
+  - id: RF_SUSPICIOUS_MASS
+    description: "Suspicious mass, lump or nodule"
+    minimum_tier: P2
+    related_rule: P2_ONCO
+    patterns:
+      - '(solid|hard|irregular|fixed|spiculated|craggy) [a-z0-9 ,-]{0,30}(mass|lump|nodule)'
+      - '\d+(\.\d+)? ?cm [a-z ,-]{0,30}(mass|lump|nodule)'
+  - id: RF_VISIBLE_HAEMATURIA
+    description: "Visible haematuria"
+    minimum_tier: P2
+    related_rule: P2_ONCO
+    patterns:
+      - '(visible|frank|painless|macroscopic) (blood in the urine|ha?ematuria)'
+      - 'blood in the urine'
+  - id: RF_PROGRESSIVE_DYSPHAGIA
+    description: "Progressive dysphagia"
+    minimum_tier: P2
+    related_rule: P2_ONCO
+    patterns:
+      - 'progressive [a-z ]{0,20}dysphagia'
+  - id: RF_RAISED_INTRACRANIAL_PRESSURE
+    description: "Headache with features of raised intracranial pressure"
+    minimum_tier: P2
+    related_rule: P2_RAPID_DECLINE
+    patterns:
+      - 'vomit(ed|ing|s)? on waking'
+      - 'early morning vomiting'
+      - 'papill(o)?edema'
+  - id: RF_BLADDER_SYMPTOMS_WITH_BACK_PAIN
+    description: "New bladder symptoms alongside back pain or sciatica"
+    minimum_tier: P2
+    related_rule: P2_RAPID_DECLINE
+    patterns:
+      - 'urinary (urgency|incontinence|hesitancy)'
+    requires_any:
+      - 'back pain'
+      - 'sciatica'
