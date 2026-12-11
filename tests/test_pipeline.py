@@ -97,6 +97,13 @@ async def test_pipeline_routes_p1_to_output_and_review_queue(
     # Second drop of the same file must be routed to review_queue/duplicates/
     dup_copy = isolated_settings.inbound_dir / "duplicate_p1.pdf"
     shutil.copy2(p1_pdf_path, dup_copy)
+    custody_files = [
+        *(isolated_settings.output_dir / "P1").iterdir(),
+        *(f for f in isolated_settings.review_queue_dir.iterdir() if f.is_file()),
+    ]
+    assert custody_files
+    assert all((f.stat().st_mode & 0o777) == 0o600 for f in custody_files)
+
     dup_result = await pipeline.process_file(dup_copy, move_source=True)
     assert dup_result is None
     assert len(list(isolated_settings.duplicates_dir.iterdir())) == 1

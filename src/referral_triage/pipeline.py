@@ -64,6 +64,14 @@ def _write_secure_text(path: Path, content: str) -> None:
         os.close(fd)
 
 
+def _restrict_to_owner(path: Path) -> None:
+    """Best-effort chmod 0600 for referral documents the pipeline has taken custody of."""
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 def render_markdown_summary(result: ReferralTriageResult) -> str:
     """Render a clinician-readable Markdown triage summary."""
     ex = result.extracted_data
@@ -186,6 +194,7 @@ class ReferralPipeline:
         dest = self.settings.failed_dir / working_path.name
         if working_path.exists():
             shutil.move(str(working_path), str(dest))
+            _restrict_to_owner(dest)
         sidecar = dest.with_suffix(dest.suffix + ".error.json")
         payload = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -216,12 +225,14 @@ class ReferralPipeline:
             if move_source and file_path.parent != self.settings.duplicates_dir:
                 dup_dest = self.settings.duplicates_dir / f"{sha256_hash[:8]}_{file_path.name}"
                 shutil.move(str(file_path), str(dup_dest))
+                _restrict_to_owner(dup_dest)
             logger.info("Skipped duplicate of an already processed referral: %s", file_path.name)
             return None
 
         if move_source and file_path.parent != self.settings.processing_dir:
             working_path = self.settings.processing_dir / file_path.name
             shutil.move(str(file_path), str(working_path))
+            _restrict_to_owner(working_path)
         else:
             working_path = file_path
 
@@ -266,12 +277,14 @@ class ReferralPipeline:
         if result.requires_human_review:
             review_copy = self.settings.review_queue_dir / f"{referral_id}_{working_path.name}"
             shutil.copy2(str(working_path), str(review_copy))
+            _restrict_to_owner(review_copy)
             if self.settings.enable_macos_notifications:
                 emit_phi_free_notification(result)
 
         if move_source and working_path.parent == self.settings.processing_dir:
             archive_copy = tier_dir / f"{referral_id}_{working_path.name}"
             shutil.move(str(working_path), str(archive_copy))
+            _restrict_to_owner(archive_copy)
 
         duration = round(time.perf_counter() - started, 3)
         entry = AuditLogEntry(
