@@ -1,0 +1,273 @@
+"""End-to-end referral triage pipeline: hashing, parsing, inference, safety, routing, and logging."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from pydantic_ai import Agent
+
+from referral_triage.agent import create_triage_agent, run_triage_inference
+from referral_triage.config import Settings, load_triage_criteria
+from referral_triage.parsers import parse_document
+from referral_triage.safety import apply_safety_checks
+from referral_triage.schemas import (
+    AuditLogEntry,
+    DocumentParsingError,
+    ReferralTriageResult,
+    TriageDecision,
+)
+from referral_triage.store import StateStore, append_audit_log
+
+
+def compute_sha256(file_path: Path) -> str:
+    digest = hashlib.sha256()
+    with file_path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def build_referral_id(sha256_hash: str, filename: str) -> str:
+    stem = Path(filename).stem
+    safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", stem).strip("_")[:40] or "referral"
+    return f"{sha256_hash[:12]}_{safe_stem}"
+
+
+def _write_secure_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, content.encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def render_markdown_summary(result: ReferralTriageResult) -> str:
+    """Render a clinician-readable Markdown triage summary."""
+    ex = result.extracted_data
+    lines = [
+        f"# Referral Triage Summary: `{result.referral_id}`",
+        "",
+        f"- **Priority Tier:** `{result.priority_tier}`",
+        f"- **Requires Human Review:** `{'YES' if result.requires_human_review else 'NO'}`",
+        f"- **Model Confidence:** `{result.confidence_score:.2f}`",
+        f"- **Matched Criteria Rules:** {', '.join(result.matched_criteria_rules) or 'None'}",
+        "",
+        "## Clinical Justification",
+        result.clinical_justification,
+        "",
+    ]
+    if result.review_reasons:
+        lines.append("## Human Review Triggers")
+        for reason in result.review_reasons:
+            lines.append(f"- {reason}")
+        lines.append("")
+
+    if result.safety_overrides:
+        lines.append("## Deterministic Safety Overrides")
+        for override in result.safety_overrides:
+            lines.append(f"- {override}")
+        lines.append("")
+
+    lines.extend(
+        [
+            "## Extracted Clinical Summary",
+            f"- **Age / Sex:** {ex.patient_age if ex.patient_age is not None else 'Unknown'} / {ex.patient_sex or 'unknown'}",
+            f"- **Chief Complaint:** {ex.chief_complaint}",
+            f"- **HPI:** {ex.history_of_present_illness}",
+            f"- **Red Flags:** {', '.join(ex.red_flag_symptoms) or 'None identified'}",
+            f"- **Medications:** {', '.join(ex.current_medications) or 'None listed'}",
+            f"- **Allergies:** {', '.join(ex.allergies) or 'None listed'}",
+            f"- **Key Labs / Imaging:** {', '.join(ex.key_lab_or_imaging_findings) or 'None listed'}",
+            "",
+        ]
+    )
+
+    if ex.vital_signs is not None:
+        v = ex.vital_signs
+        lines.append("## Vital Signs")
+        if v.heart_rate_bpm is not None:
+            lines.append(f"- HR: {v.heart_rate_bpm} bpm")
+        if v.blood_pressure_systolic is not None or v.blood_pressure_diastolic is not None:
+            lines.append(f"- BP: {v.blood_pressure_systolic or '?'} / {v.blood_pressure_diastolic or '?'} mmHg")
+        if v.respiratory_rate_bpm is not None:
+            lines.append(f"- RR: {v.respiratory_rate_bpm} /min")
+        if v.spo2_percent is not None:
+            lines.append(f"- SpO2: {v.spo2_percent}%")
+        if v.temperature_c is not None:
+            lines.append(f"- Temp: {v.temperature_c} °C")
+        lines.append("")
+
+    lines.append("## Source Citations")
+    if not result.citations:
+        lines.append("- *(No citations extracted)*")
+    else:
+        for idx, c in enumerate(result.citations, start=1):
+            status = (
+                "VERIFIED"
+                if c.verified is True
+                else "UNVERIFIED"
+                if c.verified is False
+                else "VISUAL/UNCHECKED"
+            )
+            page_info = f" (p.{c.page_number})" if c.page_number else ""
+            lines.append(
+                f"{idx}. **[{status}]** {c.claim} — *{c.source_section}{page_info}*: \"{c.exact_quote}\""
+            )
+
+    lines.extend(
+        [
+            "",
+            "---",
+            "*Decision-support heuristic only. Requires clinician verification prior to any clinical or scheduling action.*",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def emit_phi_free_notification(result: ReferralTriageResult) -> None:
+    """Emit a PHI-free macOS local notification (no patient details, only ID and tier)."""
+    message = (
+        f"Referral {result.referral_id} classified as {result.priority_tier} "
+        f"(human review required)."
+    )
+    script = f'display notification "{message}" with title "Referral Triage Alert"'
+    try:
+        subprocess.run(["osascript", "-e", script], check=False, capture_output=True)
+    except OSError:
+        pass
+
+
+class ReferralPipeline:
+    """Orchestrates end-to-end referral processing."""
+
+    def __init__(
+        self,
+        settings: Optional[Settings] = None,
+        agent: Optional[Agent[None, TriageDecision]] = None,
+    ) -> None:
+        self.settings = settings or Settings()
+        self.settings.ensure_directories()
+        self.criteria = load_triage_criteria(self.settings.config_path)
+        self.store = StateStore(self.settings.state_db_path)
+        self.agent = agent if agent is not None else create_triage_agent(self.settings)
+
+    def _move_to_failed(
+        self,
+        working_path: Path,
+        sha256_hash: str,
+        error: Exception,
+    ) -> None:
+        dest = self.settings.failed_dir / working_path.name
+        if working_path.exists():
+            shutil.move(str(working_path), str(dest))
+        sidecar = dest.with_suffix(dest.suffix + ".error.json")
+        payload = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "source_filename": working_path.name,
+            "sha256_hash": sha256_hash,
+            "error_type": type(error).__name__,
+            "error_message": str(error),
+        }
+        _write_secure_text(sidecar, json.dumps(payload, indent=2))
+        self.store.record_failure(sha256_hash, working_path.name)
+
+    async def process_file(
+        self,
+        file_path: Path,
+        move_source: bool = True,
+    ) -> Optional[ReferralTriageResult]:
+        """Process a single referral file end-to-end.
+
+        Returns ReferralTriageResult on success, or None if duplicate or failed.
+        """
+        started = time.perf_counter()
+        if not file_path.exists():
+            return None
+
+        sha256_hash = compute_sha256(file_path)
+        if self.store.is_duplicate(sha256_hash):
+            if move_source and file_path.parent != self.settings.duplicates_dir:
+                dup_dest = self.settings.duplicates_dir / f"{sha256_hash[:8]}_{file_path.name}"
+                shutil.move(str(file_path), str(dup_dest))
+            return None
+
+        if move_source and file_path.parent != self.settings.processing_dir:
+            working_path = self.settings.processing_dir / file_path.name
+            shutil.move(str(file_path), str(working_path))
+        else:
+            working_path = file_path
+
+        referral_id = build_referral_id(sha256_hash, working_path.name)
+
+        try:
+            payload = await parse_document(working_path, self.settings)
+            decision = await run_triage_inference(
+                payload=payload,
+                criteria=self.criteria,
+                settings=self.settings,
+                agent=self.agent,
+            )
+            result = apply_safety_checks(
+                decision=decision,
+                payload=payload,
+                referral_id=referral_id,
+                confidence_threshold=self.settings.confidence_threshold,
+            )
+        except (DocumentParsingError, Exception) as exc:
+            if move_source:
+                self._move_to_failed(working_path, sha256_hash, exc)
+            else:
+                self.store.record_failure(sha256_hash, working_path.name)
+            return None
+
+        tier_dir = self.settings.output_dir / result.priority_tier
+        tier_dir.mkdir(parents=True, exist_ok=True)
+
+        json_out = tier_dir / f"{referral_id}.triage.json"
+        md_out = tier_dir / f"{referral_id}.summary.md"
+        _write_secure_text(json_out, result.model_dump_json(indent=2))
+        _write_secure_text(md_out, render_markdown_summary(result))
+
+        if result.requires_human_review:
+            review_copy = self.settings.review_queue_dir / f"{referral_id}_{working_path.name}"
+            shutil.copy2(str(working_path), str(review_copy))
+            if self.settings.enable_macos_notifications:
+                emit_phi_free_notification(result)
+
+        if move_source and working_path.parent == self.settings.processing_dir:
+            archive_copy = tier_dir / f"{referral_id}_{working_path.name}"
+            shutil.move(str(working_path), str(archive_copy))
+
+        duration = round(time.perf_counter() - started, 3)
+        entry = AuditLogEntry(
+            referral_id=referral_id,
+            source_filename=working_path.name,
+            sha256_hash=sha256_hash,
+            model_version=self.settings.model_name,
+            criteria_version=str(self.criteria.get("version", "unknown")),
+            priority_tier=result.priority_tier,
+            requires_human_review=result.requires_human_review,
+            review_reasons=result.review_reasons,
+            processing_duration_seconds=duration,
+            raw_result=result,
+        )
+        append_audit_log(self.settings.audit_log_path, entry)
+        self.store.record_completion(
+            sha256_hash=sha256_hash,
+            referral_id=referral_id,
+            source_filename=working_path.name,
+            priority_tier=result.priority_tier,
+            requires_human_review=result.requires_human_review,
+        )
+        return result

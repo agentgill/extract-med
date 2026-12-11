@@ -1,0 +1,39 @@
+version: "2025.1.0"
+specialty: "General Outpatient Referral & Acute Intake"
+rules:
+  P1:
+    description: "Emergency / Immediate Intervention Required"
+    target_timeframe: "Immediate / Same Day"
+    triggers:
+      - rule_id: "P1_CARDIO"
+        condition: "Chest pain with unstable vitals, diaphoresis, or suspected acute coronary syndrome"
+      - rule_id: "P1_NEURO"
+        condition: "Sudden focal neurological deficit within 24h, thunderclap headache, or acute cauda equina signs"
+      - rule_id: "P1_RESP"
+        condition: "Severe respiratory distress, stridor, or SpO2 < 90% on room air"
+      - rule_id: "P1_SEPSIS"
+        condition: "Suspected severe infection with hemodynamic compromise or altered mental state"
+  P2:
+    description: "Urgent Outpatient Review"
+    target_timeframe: "Within 24 to 72 hours"
+    triggers:
+      - rule_id: "P2_ONCO"
+        condition: "Suspected malignancy meeting high-risk fast-track 2-week-wait criteria without acute collapse"
+      - rule_id: "P2_INTRACTABLE"
+        condition: "Severe unmanaged pain unresponsive to primary care intervention"
+      - rule_id: "P2_RAPID_DECLINE"
+        condition: "Subacute neurological or functional deterioration over days to weeks"
+  P3:
+    description: "Semi-Urgent Outpatient Review"
+    target_timeframe: "Within 2 to 4 weeks"
+    triggers:
+      - rule_id: "P3_MODERATE"
+        condition: "Moderate symptoms causing functional impairment without red flags"
+      - rule_id: "P3_CHRONIC_UNSTABLE"
+        condition: "Exacerbation of chronic condition not responding to first-line optimization"
+  P4:
+    description: "Routine Outpatient Scheduling"
+    target_timeframe: "Standard queue"
+    triggers:
+      - rule_id: "P4_STABLE"
+        condition: "Stable long-standing symptoms, non-urgent second opinions, or routine reviews"

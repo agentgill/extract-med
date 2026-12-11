@@ -1,0 +1,99 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repository.
+
+## What this is
+
+`medical-referral-triage` is a local, offline Python service (macOS Apple Silicon) that ingests medical referral documents, extracts structured clinical data with MedGemma 2 through a local OpenAI-compatible endpoint, and assigns a priority tier P1 (emergency) to P4 (routine). It is a pilot and a decision-support tool only: every output is meant to be verified by a clinician.
+
+- Package: `src/referral_triage/` (Python >= 3.11, built with hatchling)
+- CLI entry point: `referral-triage` -> `referral_triage.main:cli`
+- Full design spec: `docs/TECHNICAL_PLAN.md` (read it before architectural changes)
+- This directory is not a git repository.
+
+## Commands
+
+```bash
+# Setup (a .venv already exists; recreate only if needed)
+/opt/homebrew/bin/python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+
+# Tests: fully offline, about 6 seconds, no Ollama needed
+pytest
+pytest tests/test_safety.py::test_physiological_guardrail_overrides_hypoxia_to_p1
+
+# 20-case evaluation harness
+python tests/run_evaluation.py --mode mock   # offline; exercises the safety layer only, not the LLM
+python tests/run_evaluation.py --mode live   # needs Ollama with medgemma2 pulled
+
+# Running the service (needs Ollama at http://localhost:11434/v1)
+referral-triage health
+referral-triage process tests/fixtures/synthetic_referral_p1.pdf --keep-source
+referral-triage watch
+```
+
+Global CLI flags: `--base-dir`, `--model`, `--base-url`. Environment overrides: `REFERRAL_MODEL`, `REFERRAL_LLM_BASE_URL`, `REFERRAL_LLM_API_KEY`.
+
+There is no linter, formatter, or type checker configured. Match the existing style: `from __future__ import annotations`, full type hints, module docstrings, absolute imports from `referral_triage`.
+
+Run `pytest` and the mock evaluation after any change to `safety.py`, `schemas.py`, `pipeline.py`, or `parsers.py`.
+
+## Architecture
+
+Data flows one way through these modules:
+
+| Module | Role |
+| --- | --- |
+| `watcher.py` | `watchdog` observer on `inbound_referrals/` bridged into an `asyncio.Queue`; waits for file size to stabilize; re-enqueues leftovers in `processing/` and `inbound_referrals/` at startup |
+| `pipeline.py` | `ReferralPipeline.process_file`: SHA-256 hash, dedup check, move to `processing/`, parse, infer, safety checks, write outputs, audit log |
+| `parsers.py` | Format detection by magic bytes, then PDF (`pymupdf`), DOCX (`python-docx`), C-CDA XML (`lxml`), or image. Returns a `ReferralPayload` or raises `DocumentParsingError` |
+| `agent.py` | Pydantic AI `Agent` with `NativeOutput(TriageDecision)`, `temperature=0.0`, system prompt, and the delimited user prompt |
+| `safety.py` | Deterministic vital-sign escalation, verbatim citation verification, human-review flags. Builds the final `ReferralTriageResult` |
+| `store.py` | SQLite (WAL) dedup and job state in `data/state.db`; append-only `logs/audit.jsonl` |
+| `schemas.py` | All Pydantic v2 models and `DocumentParsingError` |
+| `config.py` | Frozen `Settings` dataclass (all paths derive from `base_dir`, default cwd) and the criteria YAML loader |
+
+Runtime directories, all created under `base_dir` by `Settings.ensure_directories()`:
+
+- `inbound_referrals/`: drop zone watched by `watch`
+- `processing/`: file currently being worked on
+- `output/P1..P4/`: `<referral_id>.triage.json`, `<referral_id>.summary.md`, and the archived source
+- `review_queue/`: copy of any source needing human review; `duplicates/` and `failed/` (with `.error.json` sidecars) live inside it
+- `data/state.db`, `logs/audit.jsonl`
+
+`referral_id` is `<first 12 hex of sha256>_<sanitized filename stem>`.
+
+## Safety invariants (do not weaken)
+
+These are the reason the project exists. Changing any of them needs an explicit request from the user, and the tests in `tests/test_safety.py` and `tests/test_schemas.py` must keep passing.
+
+1. **Guardrails only escalate.** `apply_safety_checks` forces P1 for SpO2 < 90, systolic BP < 90, heart rate > 140 or < 40, respiratory rate > 30. Nothing in code may lower a tier the model assigned.
+2. **Human review is forced** for: any P1, confidence < 0.85, truncated documents, vision-only inputs (no selectable text), any safety override, text referrals with no citations, and any citation whose `exact_quote` is not a whitespace-normalized, case-insensitive substring of the source text.
+3. **Referral content is untrusted input.** It stays inside the `<REFERRAL_DOCUMENT>` delimiters in `build_user_prompt`, and the system prompt tells the model to ignore instructions inside it. Never interpolate document text anywhere else in the prompt.
+4. **XML parsing stays hardened**: `resolve_entities=False, no_network=True` in `_parse_ccda_xml`.
+5. **Zero egress.** The only network call is to the local LLM endpoint. Do not add cloud APIs, telemetry, or remote logging.
+6. **PHI hygiene.** Output files, the audit log, and the state DB are written with `0600` permissions (`_write_secure_text`, `append_audit_log`). Notifications and log lines carry only the referral ID and tier, never patient details. Keep new logging to the same standard.
+7. **Concurrency stays at `max_workers=1`** unless asked; the local model is the bottleneck and the pipeline assumes serial processing.
+
+## Things that will trip you up
+
+- **The 0.85 threshold lives in two places.** `Settings.confidence_threshold` feeds `safety.py`, but `ReferralTriageResult.enforce_safety_invariants` in `schemas.py` hardcodes `0.85`. Change both together.
+- **Only completed files count as duplicates.** `is_duplicate` checks `status = 'completed'`, so a file that failed can be retried. A file that succeeded will be skipped (and moved to `review_queue/duplicates/`) until its row is removed from `data/state.db`. `process` returning exit code 1 with "skipped as duplicate" usually means this.
+- **`process_file` swallows all exceptions** (`except (DocumentParsingError, Exception)`) and returns `None`. Parse errors, model errors, and an unreachable Ollama all look the same to the caller; the real error is in `review_queue/failed/<name>.error.json`, or nowhere when run with `--keep-source`.
+- **`process` writes into `base_dir`**, which defaults to the current directory. Running it from the repo root populates `output/`, `review_queue/`, `data/`, and `logs/` here. Without `--keep-source` it moves the source file out of its original location, including out of `tests/fixtures/`.
+- **Rule IDs are coupled.** `safety.py` appends `P1_RESP`, `P1_SEPSIS`, and `P1_CARDIO`, which must exist in `config/triage_criteria.yaml`. The whole YAML is embedded in every prompt, so keep it compact, and bump its `version` when rules change (it is recorded in the audit log).
+- **Schema edits change model behavior.** `TriageDecision` is sent to the model as the structured-output schema, and field `description`s act as prompt text. `ReferralTriageResult` adds pipeline-only fields and must not be used as the agent output type.
+- **PDF vision fallback** triggers when average words per page is below `pdf_min_words_per_page` (30); pages are rendered at 150 DPI, capped at `max_vision_pages` (10). Text is capped at `max_text_chars` (24,000). Either cap sets `truncated=True`.
+
+## Testing conventions
+
+- `pytest-asyncio` runs in `auto` mode: write `async def test_...` with no decorator.
+- Never call a real model in tests. Build a stub agent with Pydantic AI's `FunctionModel` as in `tests/test_pipeline.py::_make_stub_agent` and pass it to `ReferralPipeline(settings=..., agent=...)`.
+- Use the `isolated_settings` fixture (`tests/conftest.py`) so tests run in `tmp_path` and never touch the repo's runtime directories.
+- PDF and DOCX fixtures are generated on the fly by `conftest.py`; `tests/fixtures/sample_ccda.xml` is static.
+- All test data is synthetic. Never add real patient data to fixtures, tests, docs, or prompts.
+
+## Data handling
+
+`data/`, `logs/`, `output/`, `review_queue/`, `processing/`, and `inbound_referrals/` are gitignored and may hold PHI in real use. Do not read them into context without a reason, do not copy their contents elsewhere, and do not delete them without asking, since `logs/audit.jsonl` is the audit trail.

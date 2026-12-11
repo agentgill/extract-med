@@ -1,0 +1,122 @@
+"""CLI entry point for the local medical referral prioritization service."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import os
+import signal
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
+
+from rich.console import Console
+from rich.table import Table
+
+from referral_triage.config import Settings
+from referral_triage.pipeline import ReferralPipeline
+from referral_triage.watcher import ReferralWatcher
+
+console = Console()
+
+
+def _check_runtime_health(settings: Settings) -> int:
+    url = f"{settings.llm_base_url.rstrip('/')}/models"
+    console.print(f"Checking local LLM runtime at [cyan]{url}[/cyan]...")
+    try:
+        with urllib.request.urlopen(url, timeout=5) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+            console.print(f"[green]OK[/green] (HTTP {resp.status}): {body[:300]}")
+            return 0
+    except urllib.error.URLError as exc:
+        console.print(f"[red]Unreachable[/red]: {exc}")
+        console.print("Start Ollama with `ollama serve` (if not already running) and pull `ollama pull medgemma2`, or launch `litert-lm serve`.")
+        return 1
+
+
+async def _run_single_file(file_path: Path, settings: Settings, copy_only: bool) -> int:
+    pipeline = ReferralPipeline(settings=settings)
+    result = await pipeline.process_file(file_path, move_source=not copy_only)
+    if result is None:
+        console.print(f"[yellow]File was skipped as duplicate or moved to failed/: {file_path}[/yellow]")
+        return 1
+
+    table = Table(title=f"Referral Triage Result: {result.referral_id}")
+    table.add_column("Field", style="bold")
+    table.add_column("Value")
+    table.add_row("Priority Tier", result.priority_tier)
+    table.add_row("Requires Human Review", str(result.requires_human_review))
+    table.add_row("Confidence", f"{result.confidence_score:.2f}")
+    table.add_row("Matched Rules", ", ".join(result.matched_criteria_rules) or "None")
+    table.add_row("Safety Overrides", "; ".join(result.safety_overrides) or "None")
+    table.add_row("Review Reasons", "; ".join(result.review_reasons) or "None")
+    console.print(table)
+    return 0
+
+
+async def _run_watch(settings: Settings) -> int:
+    pipeline = ReferralPipeline(settings=settings)
+    watcher = ReferralWatcher(pipeline=pipeline, settings=settings)
+
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, watcher.stop)
+        except NotImplementedError:
+            pass
+
+    console.print(
+        f"[green]Watching[/green] {settings.inbound_dir} "
+        f"(model={settings.model_name}, endpoint={settings.llm_base_url})"
+    )
+    await watcher.run()
+    return 0
+
+
+def cli(argv: list[str] | None = None) -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+    parser = argparse.ArgumentParser(
+        prog="referral-triage",
+        description="Offline Apple Silicon medical referral prioritization service.",
+    )
+    parser.add_argument("--base-dir", type=Path, default=Path.cwd(), help="Workspace root directory")
+    parser.add_argument("--model", type=str, default=None, help="Override local model name")
+    parser.add_argument("--base-url", type=str, default=None, help="Override OpenAI-compatible base URL")
+
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("watch", help="Watch inbound_referrals/ continuously")
+    sub.add_parser("health", help="Verify local Ollama / LiteRT-LM endpoint availability")
+
+    proc = sub.add_parser("process", help="Process a single referral document")
+    proc.add_argument("file", type=Path, help="Path to PDF, DOCX, C-CDA XML, or image")
+    proc.add_argument(
+        "--keep-source",
+        action="store_true",
+        help="Do not relocate the source file into processing/output",
+    )
+
+    args = parser.parse_args(argv)
+    default_settings = Settings(base_dir=args.base_dir)
+    settings = Settings(
+        base_dir=args.base_dir,
+        model_name=args.model or default_settings.model_name,
+        llm_base_url=args.base_url or default_settings.llm_base_url,
+    )
+
+    if args.command == "health":
+        sys.exit(_check_runtime_health(settings))
+    elif args.command == "process":
+        sys.exit(asyncio.run(_run_single_file(args.file, settings, copy_only=args.keep_source)))
+    elif args.command == "watch":
+        sys.exit(asyncio.run(_run_watch(settings)))
+
+
+if __name__ == "__main__":
+    cli()

@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling>=1.24.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "medical-referral-triage"
+version = "0.1.0"
+description = "Local Apple Silicon medical referral prioritization pipeline using MedGemma 2"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7.0",
+    "pydantic-ai>=0.1.0",
+    "watchdog>=4.0.0",
+    "pymupdf>=1.24.0",
+    "python-docx>=1.1.0",
+    "lxml>=5.2.0",
+    "filetype>=1.2.0",
+    "pillow>=10.3.0",
+    "pyyaml>=6.0.1",
+    "openai>=1.40.0",
+    "rich>=13.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+]
+
+[project.scripts]
+referral-triage = "referral_triage.main:cli"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/referral_triage"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ClinicalDocument xmlns="urn:hl7-org:v3">
+  <title>Synthetic Continuity of Care Referral Document</title>
+  <recordTarget>
+    <patientRole>
+      <patient>
+        <administrativeGenderCode code="F"/>
+        <birthTime value="19620514"/>
+      </patient>
+    </patientRole>
+  </recordTarget>
+  <component>
+    <structuredBody>
+      <component>
+        <section>
+          <title>Problems</title>
+          <text>64-year-old female with 3 weeks of progressive dysphagia and 6 kg unintentional weight loss. Referred for urgent upper GI endoscopy.</text>
+          <entry>
+            <observation>
+              <code displayName="Dysphagia"/>
+              <value displayName="Progressive solid food dysphagia"/>
+            </observation>
+          </entry>
+        </section>
+      </component>
+      <component>
+        <section>
+          <title>Vital Signs</title>
+          <text>BP 128/78 mmHg, HR 82 bpm, SpO2 98% on room air, Temp 36.8 C.</text>
+          <entry>
+            <observation>
+              <code displayName="Oxygen saturation"/>
+              <value value="98" unit="%"/>
+            </observation>
+          </entry>
+        </section>
+      </component>
+      <component>
+        <section>
+          <title>Medications</title>
+          <text>Omeprazole 20 mg daily.</text>
+          <entry>
+            <substanceAdministration>
+              <consumable>
+                <manufacturedProduct>
+                  <manufacturedMaterial>
+                    <code displayName="Omeprazole 20 MG Oral Capsule"/>
+                  </manufacturedMaterial>
+                </manufacturedProduct>
+              </consumable>
+            </substanceAdministration>
+          </entry>
+        </section>
+      </component>
+    </structuredBody>
+  </component>
+</ClinicalDocument>

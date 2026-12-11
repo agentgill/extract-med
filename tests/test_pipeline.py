@@ -1,0 +1,125 @@
+"""End-to-end pipeline integration tests using Pydantic AI FunctionModel (offline)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+from pydantic_ai import Agent
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+from referral_triage.config import Settings
+from referral_triage.pipeline import ReferralPipeline
+from referral_triage.schemas import (
+    ClinicalExtraction,
+    SourceCitation,
+    TriageDecision,
+    VitalSigns,
+)
+
+
+def _make_stub_agent(decision: TriageDecision) -> Agent[None, TriageDecision]:
+    """Create a deterministic offline Pydantic AI Agent returning `decision`."""
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        tool_name = info.output_tools[0].name if info.output_tools else "final_result"
+        return ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name=tool_name,
+                    args=decision.model_dump(mode="json"),
+                )
+            ]
+        )
+
+    return Agent(model=FunctionModel(respond), output_type=TriageDecision)
+
+
+async def test_pipeline_routes_p1_to_output_and_review_queue(
+    p1_pdf_path: Path,
+    isolated_settings: Settings,
+) -> None:
+    inbound_copy = isolated_settings.inbound_dir / p1_pdf_path.name
+    shutil.copy2(p1_pdf_path, inbound_copy)
+
+    decision = TriageDecision(
+        extracted_data=ClinicalExtraction(
+            patient_age=68,
+            patient_sex="male",
+            chief_complaint="Crushing substernal chest pain",
+            history_of_present_illness="2 hours of substernal chest pressure with diaphoresis.",
+            red_flag_symptoms=["Substernal chest pain", "Diaphoresis", "ST elevation"],
+            vital_signs=VitalSigns(
+                blood_pressure_systolic=86,
+                blood_pressure_diastolic=54,
+                heart_rate_bpm=118,
+                respiratory_rate_bpm=24,
+                spo2_percent=91.0,
+                temperature_c=36.9,
+            ),
+            key_lab_or_imaging_findings=["2mm ST-segment elevation in leads V2-V4"],
+        ),
+        priority_tier="P1",
+        clinical_justification="Acute coronary syndrome with hypotension and ST elevation.",
+        matched_criteria_rules=["P1_CARDIO"],
+        citations=[
+            SourceCitation(
+                claim="Acute chest pain with diaphoresis",
+                exact_quote="Crushing substernal chest pain radiating to left arm for 2 hours",
+                source_section="Chief Complaint",
+            )
+        ],
+        confidence_score=0.97,
+        requires_human_review=True,
+        review_reasons=["Suspected STEMI"],
+    )
+
+    pipeline = ReferralPipeline(settings=isolated_settings, agent=_make_stub_agent(decision))
+    result = await pipeline.process_file(inbound_copy, move_source=True)
+
+    assert result is not None
+    assert result.priority_tier == "P1"
+    assert result.requires_human_review is True
+    assert result.citations[0].verified is True
+
+    # Outputs created in output/P1/ and copied to review_queue/
+    assert (isolated_settings.output_dir / "P1" / f"{result.referral_id}.triage.json").exists()
+    assert (isolated_settings.output_dir / "P1" / f"{result.referral_id}.summary.md").exists()
+    assert (isolated_settings.review_queue_dir / f"{result.referral_id}_{p1_pdf_path.name}").exists()
+    assert isolated_settings.audit_log_path.exists()
+
+    audit_lines = isolated_settings.audit_log_path.read_text(encoding="utf-8").strip().splitlines()
+    assert len(audit_lines) == 1
+    assert json.loads(audit_lines[0])["priority_tier"] == "P1"
+
+    # Second drop of the same file must be routed to review_queue/duplicates/
+    dup_copy = isolated_settings.inbound_dir / "duplicate_p1.pdf"
+    shutil.copy2(p1_pdf_path, dup_copy)
+    dup_result = await pipeline.process_file(dup_copy, move_source=True)
+    assert dup_result is None
+    assert len(list(isolated_settings.duplicates_dir.iterdir())) == 1
+
+
+async def test_pipeline_routes_corrupt_file_to_failed_dlq(
+    isolated_settings: Settings,
+) -> None:
+    corrupt = isolated_settings.inbound_dir / "broken.xml"
+    corrupt.write_text("<ClinicalDocument><broken>", encoding="utf-8")
+
+    dummy_decision = TriageDecision(
+        extracted_data=ClinicalExtraction(
+            chief_complaint="n/a",
+            history_of_present_illness="n/a",
+        ),
+        priority_tier="P4",
+        clinical_justification="n/a",
+        confidence_score=0.9,
+    )
+    pipeline = ReferralPipeline(settings=isolated_settings, agent=_make_stub_agent(dummy_decision))
+    result = await pipeline.process_file(corrupt, move_source=True)
+
+    assert result is None
+    assert (isolated_settings.failed_dir / "broken.xml").exists()
+    assert (isolated_settings.failed_dir / "broken.xml.error.json").exists()
