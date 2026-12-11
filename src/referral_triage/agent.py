@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Optional
 
 import yaml
 from pydantic_ai import Agent, BinaryContent, NativeOutput
 from pydantic_ai.models import Model
-from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.providers.openai import OpenAIProvider
-from pydantic_ai.settings import ModelSettings
 
 from referral_triage.config import Settings
 from referral_triage.schemas import ReferralPayload, TriageDecision
@@ -37,6 +37,21 @@ def build_local_model(settings: Settings) -> OpenAIChatModel:
     )
 
 
+def build_model_settings(settings: Settings) -> OpenAIChatModelSettings:
+    """Deterministic sampling plus hard limits so a runaway generation cannot hang a worker."""
+    model_settings = OpenAIChatModelSettings(
+        temperature=0.0,
+        max_tokens=settings.llm_max_output_tokens,
+        timeout=settings.llm_request_timeout_seconds,
+        # Ollama ignores `max_completion_tokens` (what the OpenAI client sends for
+        # `max_tokens`) and only honours the legacy `max_tokens` key.
+        extra_body={"max_tokens": settings.llm_max_output_tokens},
+    )
+    if settings.llm_disable_thinking:
+        model_settings["openai_reasoning_effort"] = "none"
+    return model_settings
+
+
 def create_triage_agent(
     settings: Settings,
     model: Optional[Model] = None,
@@ -52,7 +67,7 @@ def create_triage_agent(
         ),
         system_prompt=SYSTEM_PROMPT,
         retries=settings.max_retries,
-        model_settings=ModelSettings(temperature=0.0),
+        model_settings=build_model_settings(settings),
     )
 
 
@@ -92,5 +107,8 @@ async def run_triage_inference(
     """Execute structured clinical triage inference against the local LLM runtime."""
     active_agent = agent if agent is not None else create_triage_agent(settings)
     prompt = build_user_prompt(payload, criteria)
-    result = await active_agent.run(prompt)
+    result = await asyncio.wait_for(
+        active_agent.run(prompt),
+        timeout=settings.inference_timeout_seconds,
+    )
     return result.output

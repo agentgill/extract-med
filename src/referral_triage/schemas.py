@@ -80,17 +80,22 @@ class VitalSigns(BaseModel):
 class SourceCitation(BaseModel):
     """Grounding proof linking an inference back to verifiable referral source text."""
 
-    claim: str = Field(
+    # Field order and optionality are load-bearing. MedGemma often closes a citation
+    # object early (typically after the first quoted sentence). If a required field
+    # is still outstanding, schema-constrained decoding can only emit whitespace and
+    # the response never terminates. So: required fields come first, `exact_quote`
+    # is the last required field, and everything after it must stay optional.
+    source_section: str = Field(
         ...,
-        description="The clinical assertion or finding made by the extraction engine",
+        description="Document section where the text was located (e.g., 'History', 'Vitals', 'C-CDA/Plan')",
     )
     exact_quote: str = Field(
         ...,
         description="Verbatim text snippet from the source referral (or visual finding for image-only inputs)",
     )
-    source_section: str = Field(
-        ...,
-        description="Document section where the text was located (e.g., 'History', 'Vitals', 'C-CDA/Plan')",
+    claim: str = Field(
+        default="",
+        description="The clinical assertion or finding that the quote supports",
     )
     page_number: Optional[int] = Field(
         default=None,

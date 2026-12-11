@@ -121,7 +121,7 @@ def render_markdown_summary(result: ReferralTriageResult) -> str:
             )
             page_info = f" (p.{c.page_number})" if c.page_number else ""
             lines.append(
-                f"{idx}. **[{status}]** {c.claim} — *{c.source_section}{page_info}*: \"{c.exact_quote}\""
+                f"{idx}. **[{status}]** {c.claim or 'Cited finding'} — *{c.source_section}{page_info}*: \"{c.exact_quote}\""
             )
 
     lines.extend(
