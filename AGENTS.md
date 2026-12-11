@@ -27,6 +27,9 @@ pytest tests/test_safety.py::test_physiological_guardrail_overrides_hypoxia_to_p
 python tests/run_evaluation.py --mode mock   # offline; exercises the safety layer only, not the LLM
 python tests/run_evaluation.py --mode live   # needs Ollama with medgemma2 pulled
 
+# Opt-in live smoke tests: real pipeline on four fixtures, about 30 seconds, needs Ollama
+REFERRAL_LIVE_TESTS=1 pytest tests/test_live_smoke.py
+
 # Running the service (needs Ollama at http://localhost:11434/v1)
 referral-triage health
 referral-triage process tests/fixtures/synthetic_referral_p1.pdf --keep-source
@@ -73,7 +76,7 @@ These are the reason the project exists. Changing any of them needs an explicit 
 3. **Referral content is untrusted input.** It stays inside the `<REFERRAL_DOCUMENT>` delimiters in `build_user_prompt`, and the system prompt tells the model to ignore instructions inside it. Never interpolate document text anywhere else in the prompt.
 4. **XML parsing stays hardened**: `resolve_entities=False, no_network=True` in `_parse_ccda_xml`.
 5. **Zero egress.** The only network call is to the local LLM endpoint. Do not add cloud APIs, telemetry, or remote logging.
-6. **PHI hygiene.** Output files, the audit log, and the state DB are written with `0600` permissions (`_write_secure_text`, `append_audit_log`). Notifications and log lines carry only the referral ID and tier, never patient details. Keep new logging to the same standard.
+6. **PHI hygiene.** Output files, the audit log, and the state DB are written with `0600` permissions (`_write_secure_text`, `append_audit_log`), and every referral document the pipeline moves or copies is set to `0600` (`_restrict_to_owner`). Notifications and log lines carry only the referral ID and tier, never patient details. Keep new logging to the same standard.
 7. **Concurrency stays at `max_workers=1`** unless asked; the local model is the bottleneck and the pipeline assumes serial processing.
 
 ## Things that will trip you up
@@ -84,10 +87,10 @@ These are the reason the project exists. Changing any of them needs an explicit 
 - **`process` writes into `base_dir`**, which defaults to the current directory. Running it from the repo root populates `output/`, `review_queue/`, `data/`, and `logs/` here. Without `--keep-source` it moves the source file out of its original location, including out of `tests/fixtures/`.
 - **Rule IDs are coupled.** `safety.py` appends `P1_RESP`, `P1_SEPSIS`, and `P1_CARDIO`, which must exist in `config/triage_criteria.yaml`. The whole YAML is embedded in every prompt, so keep it compact, and bump its `version` when rules change (it is recorded in the audit log).
 - **Schema edits change model behavior.** `TriageDecision` is sent to the model as the structured-output schema, and field `description`s act as prompt text. `ReferralTriageResult` adds pipeline-only fields and must not be used as the agent output type.
-- **`SourceCitation` field order and optionality are load-bearing.** MedGemma often closes a citation object early. If a required field is still outstanding, schema-constrained decoding emits whitespace forever. Required fields go first, `exact_quote` is the last required field, and everything after it stays optional. Re-run the live checks after any change to a model-facing schema.
+- **Field order in model-facing schemas is load-bearing.** MedGemma tends to end a JSON object early. If a field the schema requires is still outstanding at that point, schema-constrained decoding emits whitespace until the token cap. In `SourceCitation` and `TriageDecision`, everything the model must emit comes first and the field it naturally ends on comes last (`exact_quote`, `citations`); fields after that stay optional. `TriageDecision` advertises `matched_criteria_rules` and `citations` as required to the model through `json_schema_extra` while keeping Python defaults; without that the model returns no citations. Re-run the live checks after any change to these schemas.
 - **Ollama ignores `max_completion_tokens`.** The output cap only works through the legacy `max_tokens` key, which `build_model_settings` in `agent.py` sends via `extra_body`. Inference is also bounded by `llm_request_timeout_seconds` and `inference_timeout_seconds` in `Settings`.
 - **Thinking is disabled** (`llm_disable_thinking`, sent as `reasoning_effort="none"`). With it on, MedGemma spends thousands of tokens reasoning before the JSON and structured output is far less reliable.
-- **The offline suite cannot catch model-behavior regressions**, because it stubs the model. After touching `agent.py` or `schemas.py`, run `python tests/run_evaluation.py --mode live` (about one minute) and process the four files in `tests/fixtures/` with `--keep-source` against a scratch `--base-dir`.
+- **The default suite cannot catch model-behavior regressions**, because it stubs the model. After touching `agent.py`, `schemas.py`, or `config/triage_criteria.yaml`, run `REFERRAL_LIVE_TESTS=1 pytest tests/test_live_smoke.py` and `python tests/run_evaluation.py --mode live` (about 90 seconds together).
 - **PDF vision fallback** triggers when average words per page is below `pdf_min_words_per_page` (30); pages are rendered at 150 DPI, capped at `max_vision_pages` (10). Text is capped at `max_text_chars` (24,000). Either cap sets `truncated=True`.
 
 ## Testing conventions

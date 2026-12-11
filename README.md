@@ -47,6 +47,9 @@ referral-triage process tests/fixtures/synthetic_referral_p1.pdf --keep-source
 # Start the continuous folder watcher
 referral-triage watch
 
+# Run the opt-in live smoke tests (real pipeline on four fixtures)
+REFERRAL_LIVE_TESTS=1 pytest tests/test_live_smoke.py
+
 # Run the 20-case clinical evaluation benchmark against live Ollama
 python tests/run_evaluation.py --mode live
 ```

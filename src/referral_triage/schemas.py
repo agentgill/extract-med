@@ -6,9 +6,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 PriorityTier = Literal["P1", "P2", "P3", "P4"]
 
@@ -151,8 +151,21 @@ class ClinicalExtraction(BaseModel):
     )
 
 
+def _require_grounding_fields(schema: dict[str, Any]) -> None:
+    required = schema.setdefault("required", [])
+    for name in ("matched_criteria_rules", "citations"):
+        if name in schema.get("properties", {}) and name not in required:
+            required.append(name)
+
+
 class TriageDecision(BaseModel):
     """Structured output returned directly by the LLM agent (excludes system metadata)."""
+
+    # `matched_criteria_rules` and `citations` keep Python defaults (so code and tests
+    # can build partial decisions) but are advertised to the model as required.
+    # Otherwise MedGemma ends the object right after `confidence_score` and returns
+    # no citations at all.
+    model_config = ConfigDict(json_schema_extra=_require_grounding_fields)
 
     extracted_data: ClinicalExtraction = Field(
         ..., description="Normalized structured clinical data extracted from the document"
@@ -171,6 +184,16 @@ class TriageDecision(BaseModel):
         ...,
         description="Medical reasoning explaining why the extracted findings warrant this priority tier",
     )
+    confidence_score: float = Field(
+        ...,
+        ge=0.0,
+        le=1.0,
+        description="Model confidence level in both the extraction and the triage assignment",
+    )
+    # Order is load-bearing: everything the model must emit comes before the optional
+    # fields, and `citations` is the last mandatory one because MedGemma tends to end
+    # the object straight after it. A mandatory field placed later leaves
+    # schema-constrained decoding nothing to emit but whitespace (see SourceCitation).
     matched_criteria_rules: list[str] = Field(
         default_factory=list,
         description="rule_id values from the triage criteria that support the assigned tier (e.g., 'P1_RESP', 'P4_STABLE')",
@@ -178,12 +201,6 @@ class TriageDecision(BaseModel):
     citations: list[SourceCitation] = Field(
         default_factory=list,
         description="Verbatim quotes from the referral document that justify the tier decision; do not cite the triage criteria here",
-    )
-    confidence_score: float = Field(
-        ...,
-        ge=0.0,
-        le=1.0,
-        description="Model confidence level in both the extraction and the triage assignment",
     )
     requires_human_review: bool = Field(
         default=False,
