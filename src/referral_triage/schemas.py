@@ -87,11 +87,11 @@ class SourceCitation(BaseModel):
     # is the last required field, and everything after it must stay optional.
     source_section: str = Field(
         ...,
-        description="Document section where the text was located (e.g., 'History', 'Vitals', 'C-CDA/Plan')",
+        description="Section of the referral document where the quote was found (e.g., 'History', 'Vitals', 'C-CDA/Plan'); never a triage rule ID",
     )
     exact_quote: str = Field(
         ...,
-        description="Verbatim text snippet from the source referral (or visual finding for image-only inputs)",
+        description="Verbatim text copied from the referral document, never from the triage criteria (or a visual finding for image-only inputs)",
     )
     claim: str = Field(
         default="",
@@ -173,11 +173,11 @@ class TriageDecision(BaseModel):
     )
     matched_criteria_rules: list[str] = Field(
         default_factory=list,
-        description="Identifiers of explicit clinical criteria matches from triage_criteria.yaml",
+        description="rule_id values from the triage criteria that support the assigned tier (e.g., 'P1_RESP', 'P4_STABLE')",
     )
     citations: list[SourceCitation] = Field(
         default_factory=list,
-        description="Citations extracted directly from source text justifying the tier decision",
+        description="Verbatim quotes from the referral document that justify the tier decision; do not cite the triage criteria here",
     )
     confidence_score: float = Field(
         ...,
