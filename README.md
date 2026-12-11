@@ -52,4 +52,7 @@ REFERRAL_LIVE_TESTS=1 pytest tests/test_live_smoke.py
 
 # Run the 20-case clinical evaluation benchmark against live Ollama
 python tests/run_evaluation.py --mode live
+
+# Run the harder 21-case live benchmark (long, ambiguous, conflicting, injection, scanned)
+python tests/run_hard_evaluation.py
 ```

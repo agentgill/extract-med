@@ -26,6 +26,7 @@ pytest tests/test_safety.py::test_physiological_guardrail_overrides_hypoxia_to_p
 # 20-case evaluation harness
 python tests/run_evaluation.py --mode mock   # offline; exercises the safety layer only, not the LLM
 python tests/run_evaluation.py --mode live   # needs Ollama with medgemma2 pulled
+python tests/run_hard_evaluation.py         # live only; 21 harder cases (long, ambiguous, conflicting, injection, scans), about 2.5 minutes
 
 # Opt-in live smoke tests: real pipeline on four fixtures, about 30 seconds, needs Ollama
 REFERRAL_LIVE_TESTS=1 pytest tests/test_live_smoke.py
