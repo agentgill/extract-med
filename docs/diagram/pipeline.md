@@ -4,7 +4,8 @@ How one referral moves through the service. Everything runs on the local machine
 
 ```mermaid
 flowchart TD
-    drop["Referral dropped in inbound_referrals/<br/>or passed to the process command"]
+    drop["Referral dropped in inbound_referrals/"]
+    cli["referral-triage process FILE"]
     watcher["watcher.py<br/>waits for the file size to settle"]
     hash["pipeline.py<br/>SHA-256 hash and duplicate check"]
     dup["review_queue/duplicates/"]
@@ -30,6 +31,7 @@ flowchart TD
     clinician["Clinician verifies every output"]
 
     drop --> watcher --> hash
+    cli --> hash
     hash -- "already completed" --> dup
     hash -- "new" --> parse
     parse -- "cannot be parsed" --> failed
