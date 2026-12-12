@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import statistics
 import sys
@@ -247,7 +248,31 @@ def report(console: Console, outcomes: list[CaseOutcome], settings: Settings, ca
     return 1 if any(o.verdict in ("UNDER", "ERROR") for o in outcomes) else 0
 
 
-async def run(category: str | None, repeat: int, case_set: str = "hard") -> int:
+def outcome_record(run_index: int, o: CaseOutcome) -> dict[str, object]:
+    """Machine-readable row for --json-out. Cases are synthetic, so this holds no patient data."""
+    return {
+        "run": run_index,
+        "case_id": o.case.case_id,
+        "category": o.case.category,
+        "expected": o.case.expected_tier,
+        "acceptable": list(o.case.acceptable),
+        "model_tier": o.model_tier,
+        "second_tier": o.second_tier,
+        "second_failed": o.second_failed,
+        "final_tier": o.predicted,
+        "verdict": o.verdict,
+        "confidence": o.confidence,
+        "requires_review": o.requires_review,
+        "red_flags": o.red_flags,
+        "overrides": o.overrides,
+        "citations": o.citations,
+        "unverified": o.unverified,
+        "seconds": round(o.seconds, 1),
+        "error": o.error,
+    }
+
+
+async def run(category: str | None, repeat: int, case_set: str = "hard", json_out: Path | None = None) -> int:
     console = Console(width=150)
     settings = Settings(base_dir=Path(__file__).resolve().parent.parent)
     criteria = load_triage_criteria(settings.config_path)
@@ -258,6 +283,7 @@ async def run(category: str | None, repeat: int, case_set: str = "hard") -> int:
 
     exit_code = 0
     history: dict[str, list[str]] = {c.case_id: [] for c in cases}
+    records: list[dict[str, object]] = []
     for run_index in range(1, repeat + 1):
         outcomes: list[CaseOutcome] = []
         for index, case in enumerate(cases, start=1):
@@ -269,6 +295,10 @@ async def run(category: str | None, repeat: int, case_set: str = "hard") -> int:
                 f"expected={case.expected_tier} final={outcome.predicted or 'ERR'} {outcome.verdict} ({outcome.seconds:.1f}s)"
             )
         exit_code = max(exit_code, report(console, outcomes, settings, case_set))
+        records.extend(outcome_record(run_index, o) for o in outcomes)
+        if json_out is not None:  # rewritten after every run so a stopped job keeps its results
+            payload = {"case_set": case_set, "model": settings.model_name, "records": records}
+            json_out.write_text(json.dumps(payload, indent=1), encoding="utf-8")
     if repeat > 1:
         unstable = {case_id: tiers for case_id, tiers in history.items() if len(set(tiers)) > 1}
         console.print(f"\n[bold]Run-to-run stability over {repeat} runs:[/bold] {len(history) - len(unstable)}/{len(history)} cases gave the same tier every time")
@@ -282,8 +312,9 @@ def main() -> None:
     parser.add_argument("--category", choices=CATEGORIES, default=None, help="Run a single category")
     parser.add_argument("--repeat", type=int, default=1, help="Repeat the suite to check stability")
     parser.add_argument("--set", dest="case_set", choices=("hard", "held-out", "held-out-2"), default="hard", help="Which case set to run")
+    parser.add_argument("--json-out", type=Path, default=None, help="Write per-case results to this JSON file")
     args = parser.parse_args()
-    raise SystemExit(asyncio.run(run(args.category, max(1, args.repeat), args.case_set)))
+    raise SystemExit(asyncio.run(run(args.category, max(1, args.repeat), args.case_set, args.json_out)))
 
 
 if __name__ == "__main__":
