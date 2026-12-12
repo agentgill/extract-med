@@ -291,3 +291,51 @@ async def test_pipeline_does_not_retry_client_errors(p4_pdf_path: Path, isolated
 
     assert await pipeline.process_file(p4_pdf_path, move_source=False) is None
     assert calls[0] == 1
+
+
+def _summary_result(tier: str, second_tier: str | None):
+    from referral_triage.safety import apply_safety_checks
+    from referral_triage.schemas import ReferralPayload, SecondOpinion
+
+    payload = ReferralPayload(
+        source_path=Path("r.pdf"), source_filename="r.pdf", detected_format="pdf", text_content="Firm swelling in the left flank."
+    )
+    decision = TriageDecision(
+        extracted_data=ClinicalExtraction(chief_complaint="Constipation", history_of_present_illness="Three weeks."),
+        priority_tier=tier,
+        clinical_justification="Moderate symptoms.",
+        confidence_score=0.9,
+        citations=[SourceCitation(source_section="Examination", exact_quote="Firm swelling in the left flank.")],
+    )
+    second = None
+    if second_tier is not None:
+        second = SecondOpinion(
+            objective_findings=["firm flank swelling", "blood 2+ on dipstick"],
+            worst_plausible_cause="Renal malignancy",
+            priority_tier=second_tier,
+        )
+    return apply_safety_checks(decision, payload, "ref", second_opinion=second)
+
+
+def test_summary_leads_with_more_urgent_second_opinion() -> None:
+    from referral_triage.pipeline import render_markdown_summary
+
+    result = _summary_result("P3", "P2")
+    text = render_markdown_summary(result)
+    header = text.split("## Clinical Justification")[0]
+
+    assert result.priority_tier == "P3"  # display only, the stored tier is untouched
+    assert "**Review Priority:** `P2`" in header and "Renal malignancy" in header
+    assert "**Assigned Tier:** `P3`" in header
+    assert "Confidence" not in header
+    assert "  - blood 2+ on dipstick" in text
+    assert "None identified" not in text and "None listed" not in text and "Cited finding" not in text
+    assert "not extracted (check the letter)" in text
+
+
+def test_summary_review_priority_matches_tier_when_second_opinion_agrees_or_is_absent() -> None:
+    from referral_triage.pipeline import render_markdown_summary
+
+    for second_tier in ("P3", "P4", None):
+        header = render_markdown_summary(_summary_result("P3", second_tier)).split("## Clinical Justification")[0]
+        assert "**Review Priority:** `P3`\n" in header

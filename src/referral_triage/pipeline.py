@@ -23,7 +23,12 @@ from referral_triage.agent import (
 )
 from referral_triage.config import Settings, criteria_rule_ids, load_red_flags, load_triage_criteria
 from referral_triage.parsers import parse_document
-from referral_triage.safety import GUARDRAIL_RULE_IDS, apply_safety_checks, compile_red_flag_rules
+from referral_triage.safety import (
+    GUARDRAIL_RULE_IDS,
+    TIER_RANK,
+    apply_safety_checks,
+    compile_red_flag_rules,
+)
 from referral_triage.schemas import (
     AuditLogEntry,
     ReferralTriageResult,
@@ -77,15 +82,31 @@ def _restrict_to_owner(path: Path) -> None:
         pass
 
 
+# An empty list means the model extracted nothing, not that the letter says there is nothing.
+_NOT_EXTRACTED = "not extracted (check the letter)"
+
+
 def render_markdown_summary(result: ReferralTriageResult) -> str:
     """Render a clinician-readable Markdown triage summary."""
     ex = result.extracted_data
+    second = result.second_opinion
+    # Display only: the stored tier is never changed here. When the second opinion is more
+    # urgent, the reviewer sees that first instead of three sections down.
+    disagrees = second is not None and TIER_RANK[second.priority_tier] < TIER_RANK[result.priority_tier]
+    if second is not None and disagrees:
+        review_priority = (
+            f"`{second.priority_tier}` (second opinion is more urgent than the assigned tier; "
+            f"most serious plausible cause: {second.worst_plausible_cause})"
+        )
+    else:
+        review_priority = f"`{result.priority_tier}`"
     lines = [
         f"# Referral Triage Summary: `{result.referral_id}`",
         "",
-        f"- **Priority Tier:** `{result.priority_tier}`",
+        f"- **Review Priority:** {review_priority}",
+        f"- **Assigned Tier:** `{result.priority_tier}`",
+        f"- **Second Opinion Tier:** {f'`{second.priority_tier}`' if second is not None else 'not available'}",
         f"- **Requires Human Review:** `{'YES' if result.requires_human_review else 'NO'}`",
-        f"- **Model Confidence:** `{result.confidence_score:.2f}`",
         f"- **Matched Criteria Rules:** {', '.join(result.matched_criteria_rules) or 'None'}",
         "",
         "## Clinical Justification",
@@ -98,10 +119,12 @@ def render_markdown_summary(result: ReferralTriageResult) -> str:
             lines.append(f"- {reason}")
         lines.append("")
 
-    if result.second_opinion is not None:
+    if second is not None:
         lines.append("## Second Opinion (objective findings only)")
-        lines.append(f"- **Tier:** `{result.second_opinion.priority_tier}`")
-        lines.append(f"- **Most serious plausible cause:** {result.second_opinion.worst_plausible_cause}")
+        lines.append(f"- **Tier:** `{second.priority_tier}`")
+        lines.append(f"- **Most serious plausible cause:** {second.worst_plausible_cause}")
+        lines.append("- **Findings it relied on:**")
+        lines.extend(f"  - {finding}" for finding in second.objective_findings)
         lines.append("")
 
     if result.safety_overrides:
@@ -113,13 +136,13 @@ def render_markdown_summary(result: ReferralTriageResult) -> str:
     lines.extend(
         [
             "## Extracted Clinical Summary",
-            f"- **Age / Sex:** {ex.patient_age if ex.patient_age is not None else 'Unknown'} / {ex.patient_sex or 'unknown'}",
+            f"- **Age / Sex:** {ex.patient_age if ex.patient_age is not None else 'not extracted'} / {ex.patient_sex or 'not extracted'}",
             f"- **Chief Complaint:** {ex.chief_complaint}",
             f"- **HPI:** {ex.history_of_present_illness}",
-            f"- **Red Flags:** {', '.join(ex.red_flag_symptoms) or 'None identified'}",
-            f"- **Medications:** {', '.join(ex.current_medications) or 'None listed'}",
-            f"- **Allergies:** {', '.join(ex.allergies) or 'None listed'}",
-            f"- **Key Labs / Imaging:** {', '.join(ex.key_lab_or_imaging_findings) or 'None listed'}",
+            f"- **Red Flags Listed by Model:** {', '.join(ex.red_flag_symptoms) or _NOT_EXTRACTED}",
+            f"- **Medications:** {', '.join(ex.current_medications) or _NOT_EXTRACTED}",
+            f"- **Allergies:** {', '.join(ex.allergies) or _NOT_EXTRACTED}",
+            f"- **Key Labs / Imaging:** {', '.join(ex.key_lab_or_imaging_findings) or _NOT_EXTRACTED}",
             "",
         ]
     )
@@ -152,12 +175,15 @@ def render_markdown_summary(result: ReferralTriageResult) -> str:
                 else "VISUAL/UNCHECKED"
             )
             page_info = f" (p.{c.page_number})" if c.page_number else ""
-            lines.append(
-                f"{idx}. **[{status}]** {c.claim or 'Cited finding'} — *{c.source_section}{page_info}*: \"{c.exact_quote}\""
-            )
+            claim = f"{c.claim} — " if c.claim else ""
+            lines.append(f"{idx}. **[{status}]** {claim}*{c.source_section}{page_info}*: \"{c.exact_quote}\"")
 
     lines.extend(
         [
+            "",
+            "## Model Self-Report",
+            f"- Confidence stated by the model: {result.confidence_score:.2f}. "
+            "In testing this stayed between 0.85 and 1.00 on wrong answers too, so it is not evidence that the tier is right.",
             "",
             "---",
             "*Decision-support heuristic only. Requires clinician verification prior to any clinical or scheduling action.*",
