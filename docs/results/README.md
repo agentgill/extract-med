@@ -1,0 +1,7 @@
+# Results
+
+Each file in this directory is a report of one result. The reports use ASD-STE100 (Simplified Technical English).
+
+File name: `YYYY-MM-DD-<subject>.md`. Do not put patient data in a report.
+
+- [2026-12-12: Second opinion](2026-12-12-second-opinion.md)
