@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal
 
 import docx
 import filetype
@@ -19,7 +19,7 @@ SUPPORTED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg"}
 HL7_NS = {"hl7": "urn:hl7-org:v3"}
 
 
-def _detect_format(file_path: Path) -> tuple[Literal["pdf", "docx", "ccda_xml", "image"], Optional[str]]:
+def _detect_format(file_path: Path) -> tuple[Literal["pdf", "docx", "ccda_xml", "image"], str | None]:
     """Detect document format using magic-byte sniffing with extension fallback."""
     if not file_path.exists() or not file_path.is_file():
         raise DocumentParsingError("File does not exist or is not a regular file", file_path)
@@ -74,7 +74,8 @@ def _parse_pdf(file_path: Path, settings: Settings) -> ReferralPayload:
 
         page_texts: list[str] = []
         total_words = 0
-        for idx, page in enumerate(doc, start=1):
+        for idx in range(1, page_count + 1):
+            page = doc[idx - 1]
             text = page.get_text("text").strip()
             total_words += len(text.split())
             if text:
@@ -300,7 +301,7 @@ def _parse_document_sync(file_path: Path, settings: Settings) -> ReferralPayload
 
 async def parse_document(
     file_path: Path,
-    settings: Optional[Settings] = None,
+    settings: Settings | None = None,
 ) -> ReferralPayload:
     """Parse a medical referral document asynchronously into a ReferralPayload."""
     active_settings = settings or Settings()

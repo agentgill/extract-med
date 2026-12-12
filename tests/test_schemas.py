@@ -94,3 +94,10 @@ def test_audit_log_entry_uses_utc_timestamp() -> None:
         raw_result=result,
     )
     assert entry.timestamp.endswith("+00:00")
+
+
+def test_confidence_floor_has_one_definition() -> None:
+    from referral_triage.config import Settings
+    from referral_triage.schemas import REVIEW_CONFIDENCE_FLOOR
+
+    assert Settings().confidence_threshold == REVIEW_CONFIDENCE_FLOOR

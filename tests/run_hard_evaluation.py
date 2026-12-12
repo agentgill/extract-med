@@ -26,10 +26,10 @@ from pathlib import Path
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from hard_cases import HARD_CASES, TIER_RANK, HardCase, render_degraded_scan
 from rich.console import Console
 from rich.table import Table
 
-from hard_cases import HARD_CASES, TIER_RANK, HardCase, render_degraded_scan
 from referral_triage.agent import create_triage_agent, run_triage_inference
 from referral_triage.config import Settings, load_red_flags, load_triage_criteria
 from referral_triage.pipeline import describe_error
@@ -144,7 +144,7 @@ def report(console: Console, outcomes: list[CaseOutcome], settings: Settings) ->
         rows = [o for o in outcomes if category == "ALL" or o.case.category == category]
         if not rows:
             continue
-        count = lambda verdicts: sum(1 for o in rows if o.verdict in verdicts)  # noqa: E731
+        count = lambda verdicts, rows=rows: sum(1 for o in rows if o.verdict in verdicts)  # noqa: E731
         summary.add_row(
             category,
             str(len(rows)),

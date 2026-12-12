@@ -9,6 +9,8 @@ from typing import Any
 
 import yaml
 
+from referral_triage.schemas import REVIEW_CONFIDENCE_FLOOR
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -26,7 +28,7 @@ class Settings:
     llm_api_key: str = field(
         default_factory=lambda: os.environ.get("REFERRAL_LLM_API_KEY", "local-ollama")
     )
-    confidence_threshold: float = 0.85
+    confidence_threshold: float = REVIEW_CONFIDENCE_FLOOR
     max_retries: int = 3
     llm_max_output_tokens: int = 2000
     llm_request_timeout_seconds: float = 90.0

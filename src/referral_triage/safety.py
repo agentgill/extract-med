@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 from referral_triage.schemas import (
+    REVIEW_CONFIDENCE_FLOOR,
     ReferralPayload,
     ReferralTriageResult,
     TriageDecision,
 )
-
 
 PROMPT_DELIMITER_TAGS = ("REFERRAL_DOCUMENT", "REFERRAL_METADATA", "TRIAGE_CRITERIA")
 _PROMPT_DELIMITER_PATTERN = re.compile(
@@ -160,7 +161,7 @@ def apply_safety_checks(
     decision: TriageDecision,
     payload: ReferralPayload,
     referral_id: str,
-    confidence_threshold: float = 0.85,
+    confidence_threshold: float = REVIEW_CONFIDENCE_FLOOR,
     red_flag_rules: Sequence[RedFlagRule] = (),
 ) -> ReferralTriageResult:
     """Assemble ReferralTriageResult and apply deterministic clinical safety overrides."""

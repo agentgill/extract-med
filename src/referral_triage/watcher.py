@@ -5,9 +5,14 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
-from typing import Optional
 
-from watchdog.events import FileCreatedEvent, FileMovedEvent, FileSystemEventHandler
+from watchdog.events import (
+    DirCreatedEvent,
+    DirMovedEvent,
+    FileCreatedEvent,
+    FileMovedEvent,
+    FileSystemEventHandler,
+)
 from watchdog.observers import Observer
 
 from referral_triage.config import Settings
@@ -23,7 +28,7 @@ async def wait_for_file_stability(
     max_attempts: int = 40,
 ) -> bool:
     """Poll file size until unchanged across consecutive checks."""
-    last_size: Optional[int] = None
+    last_size: int | None = None
     consecutive = 0
 
     for _ in range(max_attempts):
@@ -65,11 +70,11 @@ class _InboundEventHandler(FileSystemEventHandler):
             return
         self._loop.call_soon_threadsafe(self._queue.put_nowait, path)
 
-    def on_created(self, event: FileCreatedEvent) -> None:
+    def on_created(self, event: DirCreatedEvent | FileCreatedEvent) -> None:
         if not event.is_directory:
             self._enqueue(str(event.src_path))
 
-    def on_moved(self, event: FileMovedEvent) -> None:
+    def on_moved(self, event: DirMovedEvent | FileMovedEvent) -> None:
         if not event.is_directory:
             self._enqueue(str(event.dest_path))
 
@@ -80,7 +85,7 @@ class ReferralWatcher:
     def __init__(
         self,
         pipeline: ReferralPipeline,
-        settings: Optional[Settings] = None,
+        settings: Settings | None = None,
     ) -> None:
         self.pipeline = pipeline
         self.settings = settings or pipeline.settings
@@ -103,7 +108,7 @@ class ReferralWatcher:
         while not self._stop_event.is_set():
             try:
                 file_path = await asyncio.wait_for(self.queue.get(), timeout=0.5)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 continue
 
             try:

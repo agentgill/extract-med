@@ -4,13 +4,18 @@ source citation verification, and priority classification.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 PriorityTier = Literal["P1", "P2", "P3", "P4"]
+
+# Results below this confidence always go to human review. This is the single
+# definition: Settings.confidence_threshold defaults to it, and the validator on
+# ReferralTriageResult enforces it as a floor that configuration cannot lower.
+REVIEW_CONFIDENCE_FLOOR = 0.85
 
 
 class DocumentParsingError(Exception):
@@ -20,7 +25,7 @@ class DocumentParsingError(Exception):
         self,
         message: str,
         file_path: Path,
-        detected_mime: Optional[str] = None,
+        detected_mime: str | None = None,
     ) -> None:
         super().__init__(message)
         self.file_path = file_path
@@ -51,28 +56,28 @@ class ReferralPayload(BaseModel):
 class VitalSigns(BaseModel):
     """Extracted physiological measurements with sanity bounds."""
 
-    heart_rate_bpm: Optional[int] = Field(
+    heart_rate_bpm: int | None = Field(
         default=None, ge=20, le=300, description="Heart rate or pulse (HR) in beats per minute; null if not documented"
     )
-    blood_pressure_systolic: Optional[int] = Field(
+    blood_pressure_systolic: int | None = Field(
         default=None, ge=40, le=300, description="Systolic blood pressure in mmHg"
     )
-    blood_pressure_diastolic: Optional[int] = Field(
+    blood_pressure_diastolic: int | None = Field(
         default=None, ge=20, le=200, description="Diastolic blood pressure in mmHg"
     )
-    respiratory_rate_bpm: Optional[int] = Field(
+    respiratory_rate_bpm: int | None = Field(
         default=None,
         ge=4,
         le=80,
         description="Respiratory rate (RR) in breaths per minute, never the heart rate or pulse; null if not documented",
     )
-    spo2_percent: Optional[float] = Field(
+    spo2_percent: float | None = Field(
         default=None,
         ge=0.0,
         le=100.0,
         description="Oxygen saturation percentage (SpO2, 0-100)",
     )
-    temperature_c: Optional[float] = Field(
+    temperature_c: float | None = Field(
         default=None,
         ge=25.0,
         le=45.0,
@@ -100,12 +105,12 @@ class SourceCitation(BaseModel):
         default="",
         description="The clinical assertion or finding that the quote supports",
     )
-    page_number: Optional[int] = Field(
+    page_number: int | None = Field(
         default=None,
         ge=1,
         description="Optional 1-indexed page number for multi-page or scanned inputs",
     )
-    verified: Optional[bool] = Field(
+    verified: bool | None = Field(
         default=None,
         description="Populated by safety.py after programmatic substring verification against source text",
     )
@@ -114,10 +119,10 @@ class SourceCitation(BaseModel):
 class ClinicalExtraction(BaseModel):
     """Normalized clinical information extracted from the referral."""
 
-    patient_age: Optional[int] = Field(
+    patient_age: int | None = Field(
         default=None, ge=0, le=130, description="Patient age in years"
     )
-    patient_sex: Optional[Literal["male", "female", "other", "unknown"]] = Field(
+    patient_sex: Literal["male", "female", "other", "unknown"] | None = Field(
         default="unknown",
         description="Administrative or biological sex as reported",
     )
@@ -145,7 +150,7 @@ class ClinicalExtraction(BaseModel):
         default_factory=list,
         description="Documented drug or environmental hypersensitivities",
     )
-    vital_signs: Optional[VitalSigns] = Field(
+    vital_signs: VitalSigns | None = Field(
         default=None, description="Documented vital signs if present"
     )
     key_lab_or_imaging_findings: list[str] = Field(
@@ -228,10 +233,13 @@ class ReferralTriageResult(TriageDecision):
     )
 
     @model_validator(mode="after")
-    def enforce_safety_invariants(self) -> "ReferralTriageResult":
-        if self.confidence_score < 0.85:
+    def enforce_safety_invariants(self) -> ReferralTriageResult:
+        if self.confidence_score < REVIEW_CONFIDENCE_FLOOR:
             self.requires_human_review = True
-            reason = f"Low model confidence ({self.confidence_score:.2f} < 0.85)"
+            reason = (
+                f"Low model confidence "
+                f"({self.confidence_score:.2f} < {REVIEW_CONFIDENCE_FLOOR:.2f})"
+            )
             if reason not in self.review_reasons:
                 self.review_reasons.append(reason)
         if self.priority_tier == "P1":
@@ -246,7 +254,7 @@ class AuditLogEntry(BaseModel):
     """Schema for local immutable audit logging."""
 
     timestamp: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+        default_factory=lambda: datetime.now(UTC).isoformat()
     )
     referral_id: str
     source_filename: str

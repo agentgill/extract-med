@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Optional
+from typing import Any
 
 import yaml
 from pydantic_ai import Agent, BinaryContent, NativeOutput
@@ -58,7 +58,7 @@ def build_model_settings(settings: Settings) -> OpenAIChatModelSettings:
 
 def create_triage_agent(
     settings: Settings,
-    model: Optional[Model] = None,
+    model: Model | None = None,
 ) -> Agent[None, TriageDecision]:
     """Build the Pydantic AI Agent enforcing TriageDecision via native structured outputs."""
     resolved_model = model if model is not None else build_local_model(settings)
@@ -112,7 +112,7 @@ async def run_triage_inference(
     payload: ReferralPayload,
     criteria: dict[str, Any],
     settings: Settings,
-    agent: Optional[Agent[None, TriageDecision]] = None,
+    agent: Agent[None, TriageDecision] | None = None,
 ) -> TriageDecision:
     """Execute structured clinical triage inference against the local LLM runtime."""
     active_agent = agent if agent is not None else create_triage_agent(settings)

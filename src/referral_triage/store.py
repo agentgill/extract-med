@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from referral_triage.schemas import AuditLogEntry
@@ -65,7 +65,7 @@ class StateStore:
         priority_tier: str,
         requires_human_review: bool,
     ) -> None:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         with self._connect() as conn:
             conn.execute(
                 """
@@ -85,7 +85,7 @@ class StateStore:
             conn.commit()
 
     def record_failure(self, sha256_hash: str, source_filename: str) -> None:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         with self._connect() as conn:
             conn.execute(
                 """

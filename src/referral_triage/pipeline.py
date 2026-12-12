@@ -10,9 +10,8 @@ import re
 import shutil
 import subprocess
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 from pydantic_ai import Agent
 
@@ -174,8 +173,8 @@ class ReferralPipeline:
 
     def __init__(
         self,
-        settings: Optional[Settings] = None,
-        agent: Optional[Agent[None, TriageDecision]] = None,
+        settings: Settings | None = None,
+        agent: Agent[None, TriageDecision] | None = None,
     ) -> None:
         self.settings = settings or Settings()
         self.settings.ensure_directories()
@@ -187,7 +186,7 @@ class ReferralPipeline:
         self.store = StateStore(self.settings.state_db_path)
         self.agent = agent if agent is not None else create_triage_agent(self.settings)
         # Set when the most recent process_file call failed; None after success or a duplicate skip.
-        self.last_error: Optional[Exception] = None
+        self.last_error: Exception | None = None
 
     def _validate_rule_ids(self) -> None:
         """Fail fast if code or red-flag config refers to a rule_id the criteria do not define."""
@@ -211,7 +210,7 @@ class ReferralPipeline:
             _restrict_to_owner(dest)
         sidecar = dest.with_suffix(dest.suffix + ".error.json")
         payload = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "source_filename": working_path.name,
             "sha256_hash": sha256_hash,
             "error_type": type(error).__name__,
@@ -224,7 +223,7 @@ class ReferralPipeline:
         self,
         file_path: Path,
         move_source: bool = True,
-    ) -> Optional[ReferralTriageResult]:
+    ) -> ReferralTriageResult | None:
         """Process a single referral file end-to-end.
 
         Returns ReferralTriageResult on success, or None if duplicate or failed.

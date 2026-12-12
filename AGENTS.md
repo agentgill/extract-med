@@ -9,7 +9,6 @@ Guidance for AI coding agents working in this repository.
 - Package: `src/referral_triage/` (Python >= 3.11, built with hatchling)
 - CLI entry point: `referral-triage` -> `referral_triage.main:cli`
 - Full design spec: `docs/TECHNICAL_PLAN.md` (read it before architectural changes)
-- This directory is not a git repository.
 
 ## Commands
 
@@ -22,6 +21,10 @@ pip install -e ".[dev]"
 # Tests: fully offline, about 6 seconds, no Ollama needed
 pytest
 pytest tests/test_safety.py::test_physiological_guardrail_overrides_hypoxia_to_p1
+
+# Lint and type check
+ruff check .
+mypy
 
 # 20-case evaluation harness
 python tests/run_evaluation.py --mode mock   # offline; exercises the safety layer only, not the LLM
@@ -41,7 +44,7 @@ The default model is `medgemma2:26b` (about 19 GB on disk, 18-26 GB of memory wh
 
 Global CLI flags: `--base-dir`, `--model`, `--base-url`. Environment overrides: `REFERRAL_MODEL`, `REFERRAL_LLM_BASE_URL`, `REFERRAL_LLM_API_KEY`.
 
-There is no linter, formatter, or type checker configured. Match the existing style: `from __future__ import annotations`, full type hints, module docstrings, absolute imports from `referral_triage`.
+`ruff check .` and `mypy` are configured in `pyproject.toml` and both pass clean; run them before committing. There is no formatter, so match the existing style: `from __future__ import annotations`, full type hints, module docstrings, absolute imports from `referral_triage`.
 
 Run `pytest` and the mock evaluation after any change to `safety.py`, `schemas.py`, `pipeline.py`, or `parsers.py`.
 
@@ -84,7 +87,7 @@ These are the reason the project exists. Changing any of them needs an explicit 
 
 ## Things that will trip you up
 
-- **The 0.85 threshold lives in two places.** `Settings.confidence_threshold` feeds `safety.py`, but `ReferralTriageResult.enforce_safety_invariants` in `schemas.py` hardcodes `0.85`. Change both together.
+- **The 0.85 threshold is `REVIEW_CONFIDENCE_FLOOR` in `schemas.py`.** `Settings.confidence_threshold` defaults to it and feeds `safety.py`; the validator on `ReferralTriageResult` enforces the constant itself, so a setting can raise the threshold but never lower it below the floor.
 - **Only completed files count as duplicates.** `is_duplicate` checks `status = 'completed'`, so a file that failed can be retried. A file that succeeded will be skipped (and moved to `review_queue/duplicates/`) until its row is removed from `data/state.db`. `process` returning exit code 1 with "skipped as duplicate" usually means this.
 - **`process_file` never raises.** It catches every exception and returns `None`, so parse errors, model errors, and an unreachable Ollama all return the same value. The cause is in `pipeline.last_error`, in a log warning, and (when the source is moved) in `review_queue/failed/<name>.error.json`. Use `describe_error()` for anything logged or printed: it keeps only the exception type and first message line, because later lines of validation errors can echo referral content.
 - **`process` writes into `base_dir`**, which defaults to the current directory. Running it from the repo root populates `output/`, `review_queue/`, `data/`, and `logs/` here. Without `--keep-source` it moves the source file out of its original location, including out of `tests/fixtures/`.
