@@ -15,13 +15,19 @@ from pathlib import Path
 
 from pydantic_ai import Agent
 
-from referral_triage.agent import create_triage_agent, run_triage_inference
+from referral_triage.agent import (
+    create_second_opinion_agent,
+    create_triage_agent,
+    run_triage_inference,
+    try_second_opinion,
+)
 from referral_triage.config import Settings, criteria_rule_ids, load_red_flags, load_triage_criteria
 from referral_triage.parsers import parse_document
 from referral_triage.safety import GUARDRAIL_RULE_IDS, apply_safety_checks, compile_red_flag_rules
 from referral_triage.schemas import (
     AuditLogEntry,
     ReferralTriageResult,
+    SecondOpinion,
     TriageDecision,
 )
 from referral_triage.store import StateStore, append_audit_log
@@ -90,6 +96,12 @@ def render_markdown_summary(result: ReferralTriageResult) -> str:
         lines.append("## Human Review Triggers")
         for reason in result.review_reasons:
             lines.append(f"- {reason}")
+        lines.append("")
+
+    if result.second_opinion is not None:
+        lines.append("## Second Opinion (objective findings only)")
+        lines.append(f"- **Tier:** `{result.second_opinion.priority_tier}`")
+        lines.append(f"- **Most serious plausible cause:** {result.second_opinion.worst_plausible_cause}")
         lines.append("")
 
     if result.safety_overrides:
@@ -175,6 +187,7 @@ class ReferralPipeline:
         self,
         settings: Settings | None = None,
         agent: Agent[None, TriageDecision] | None = None,
+        second_opinion_agent: Agent[None, SecondOpinion] | None = None,
     ) -> None:
         self.settings = settings or Settings()
         self.settings.ensure_directories()
@@ -185,6 +198,9 @@ class ReferralPipeline:
         self._validate_rule_ids()
         self.store = StateStore(self.settings.state_db_path)
         self.agent = agent if agent is not None else create_triage_agent(self.settings)
+        self.second_opinion_agent = second_opinion_agent
+        if self.second_opinion_agent is None and self.settings.enable_second_opinion:
+            self.second_opinion_agent = create_second_opinion_agent(self.settings)
         # Set when the most recent process_file call failed; None after success or a duplicate skip.
         self.last_error: Exception | None = None
 
@@ -259,12 +275,17 @@ class ReferralPipeline:
                 settings=self.settings,
                 agent=self.agent,
             )
+            second_opinion, second_opinion_failed = await try_second_opinion(
+                payload, self.criteria, self.settings, agent=self.second_opinion_agent
+            )
             result = apply_safety_checks(
                 decision=decision,
                 payload=payload,
                 referral_id=referral_id,
                 confidence_threshold=self.settings.confidence_threshold,
                 red_flag_rules=self.red_flag_rules,
+                second_opinion=second_opinion,
+                second_opinion_failed=second_opinion_failed,
             )
         except Exception as exc:
             self.last_error = exc

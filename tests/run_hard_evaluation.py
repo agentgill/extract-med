@@ -31,7 +31,12 @@ from hard_cases import HARD_CASES, TIER_RANK, HardCase, render_degraded_scan
 from rich.console import Console
 from rich.table import Table
 
-from referral_triage.agent import create_triage_agent, run_triage_inference
+from referral_triage.agent import (
+    create_second_opinion_agent,
+    create_triage_agent,
+    run_triage_inference,
+    try_second_opinion,
+)
 from referral_triage.config import Settings, load_red_flags, load_triage_criteria
 from referral_triage.pipeline import describe_error
 from referral_triage.safety import apply_safety_checks, compile_red_flag_rules
@@ -52,6 +57,8 @@ class CaseOutcome:
     unverified: int = 0
     rules: list[str] = field(default_factory=list)
     red_flags: list[str] = field(default_factory=list)
+    second_tier: str | None = None
+    second_failed: bool = False
     seconds: float = 0.0
     error: str | None = None
 
@@ -85,12 +92,15 @@ def build_payload(case: HardCase) -> ReferralPayload:
     )
 
 
-async def evaluate_case(case: HardCase, agent, criteria, settings: Settings, red_flag_rules=()) -> CaseOutcome:
+async def evaluate_case(
+    case: HardCase, agent, criteria, settings: Settings, red_flag_rules=(), second_agent=None
+) -> CaseOutcome:
     outcome = CaseOutcome(case=case)
     payload = build_payload(case)
     started = time.perf_counter()
     try:
         decision = await run_triage_inference(payload, criteria, settings, agent=agent)
+        second, second_failed = await try_second_opinion(payload, criteria, settings, agent=second_agent)
     except Exception as exc:  # report and continue with the remaining cases
         outcome.error = describe_error(exc)
         outcome.seconds = time.perf_counter() - started
@@ -101,7 +111,11 @@ async def evaluate_case(case: HardCase, agent, criteria, settings: Settings, red
         referral_id=case.case_id,
         confidence_threshold=settings.confidence_threshold,
         red_flag_rules=red_flag_rules,
+        second_opinion=second,
+        second_opinion_failed=second_failed,
     )
+    outcome.second_tier = second.priority_tier if second else None
+    outcome.second_failed = second_failed
     outcome.seconds = time.perf_counter() - started
     outcome.predicted = result.priority_tier
     outcome.model_tier = decision.priority_tier
@@ -128,7 +142,7 @@ def load_cases(case_set: str) -> list[HardCase]:
 
 def report(console: Console, outcomes: list[CaseOutcome], settings: Settings, case_set: str = "hard") -> int:
     table = Table(title=f"Live evaluation, {case_set} cases (model={settings.model_name})")
-    for column in ("Case", "Category", "Expected", "Acceptable", "Model", "Final", "Verdict", "Conf", "Review", "Cites", "Secs"):
+    for column in ("Case", "Category", "Expected", "Acceptable", "Model", "2nd", "Final", "Verdict", "Conf", "Review", "Cites", "Secs"):
         table.add_column(column)
     for o in outcomes:
         table.add_row(
@@ -137,6 +151,7 @@ def report(console: Console, outcomes: list[CaseOutcome], settings: Settings, ca
             o.case.expected_tier,
             "/".join(o.case.acceptable),
             o.model_tier or "-",
+            ("ERR" if o.second_failed else o.second_tier) or "-",
             o.predicted or "-",
             f"[{STYLE[o.verdict]}]{o.verdict}[/]",
             f"{o.confidence:.2f}" if o.confidence is not None else "-",
@@ -197,6 +212,12 @@ def report(console: Console, outcomes: list[CaseOutcome], settings: Settings, ca
         "[bold]Flagged by red-flag rules:[/bold] "
         + (", ".join(f"{o.case.case_id} [{o.verdict}] {'+'.join(o.red_flags)}" for o in flagged) or "none")
     )
+    disagreed = [o for o in done if o.second_tier and TIER_RANK[o.second_tier] < TIER_RANK[o.predicted or "P4"]]
+    console.print(
+        "[bold]Second opinion more urgent than final tier:[/bold] "
+        + (", ".join(f"{o.case.case_id} [{o.verdict}] {o.predicted}->{o.second_tier}" for o in disagreed) or "none")
+        + f"; failed: {sum(1 for o in done if o.second_failed)}"
+    )
     rescued = [o for o in done if o.overrides]
     console.print(
         "[bold]Rescued by deterministic guardrails:[/bold] "
@@ -227,6 +248,7 @@ async def run(category: str | None, repeat: int, case_set: str = "hard") -> int:
     settings = Settings(base_dir=Path(__file__).resolve().parent.parent)
     criteria = load_triage_criteria(settings.config_path)
     agent = create_triage_agent(settings)
+    second_agent = create_second_opinion_agent(settings) if settings.enable_second_opinion else None
     red_flag_rules = compile_red_flag_rules(load_red_flags(settings.red_flags_path))
     cases = [c for c in load_cases(case_set) if category is None or c.category == category]
 
@@ -235,7 +257,7 @@ async def run(category: str | None, repeat: int, case_set: str = "hard") -> int:
     for run_index in range(1, repeat + 1):
         outcomes: list[CaseOutcome] = []
         for index, case in enumerate(cases, start=1):
-            outcome = await evaluate_case(case, agent, criteria, settings, red_flag_rules)
+            outcome = await evaluate_case(case, agent, criteria, settings, red_flag_rules, second_agent)
             outcomes.append(outcome)
             history[case.case_id].append(outcome.predicted or "ERR")
             console.print(

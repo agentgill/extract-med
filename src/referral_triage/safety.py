@@ -11,6 +11,7 @@ from referral_triage.schemas import (
     REVIEW_CONFIDENCE_FLOOR,
     ReferralPayload,
     ReferralTriageResult,
+    SecondOpinion,
     TriageDecision,
 )
 
@@ -163,6 +164,8 @@ def apply_safety_checks(
     referral_id: str,
     confidence_threshold: float = REVIEW_CONFIDENCE_FLOOR,
     red_flag_rules: Sequence[RedFlagRule] = (),
+    second_opinion: SecondOpinion | None = None,
+    second_opinion_failed: bool = False,
 ) -> ReferralTriageResult:
     """Assemble ReferralTriageResult and apply deterministic clinical safety overrides."""
     overrides: list[str] = []
@@ -240,6 +243,17 @@ def apply_safety_checks(
             f"Low model confidence ({decision.confidence_score:.2f} < {confidence_threshold:.2f})"
         )
 
+    # The second opinion never changes the tier; like a red flag it can only add review.
+    if second_opinion is not None and TIER_RANK[second_opinion.priority_tier] < TIER_RANK[priority_tier]:
+        requires_human_review = True
+        review_reasons.append(
+            f"Second opinion on objective findings suggested {second_opinion.priority_tier}, "
+            f"more urgent than the assigned {priority_tier}"
+        )
+    if second_opinion_failed:
+        requires_human_review = True
+        review_reasons.append("Second opinion could not be completed")
+
     if overrides:
         requires_human_review = True
         review_reasons.extend(overrides)
@@ -255,6 +269,7 @@ def apply_safety_checks(
         requires_human_review=requires_human_review,
         review_reasons=_dedupe_preserve_order(review_reasons),
         safety_overrides=overrides,
+        second_opinion=second_opinion,
     )
 
     verified_count, unverified_count = verify_citations(result, payload)

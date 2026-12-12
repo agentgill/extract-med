@@ -57,6 +57,7 @@ def isolated_settings(tmp_path: Path) -> Settings:
         debounce_interval_seconds=0.05,
         debounce_stable_checks=2,
         enable_macos_notifications=False,
+        enable_second_opinion=False,  # tests that need it pass a stub agent
     )
     settings.ensure_directories()
     return settings

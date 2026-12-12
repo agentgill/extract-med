@@ -162,3 +162,74 @@ def test_describe_error_keeps_only_first_line() -> None:
     error = ValueError("1 validation error for TriageDecision\n  input_value='patient detail'")
     assert describe_error(error) == "ValueError: 1 validation error for TriageDecision"
     assert describe_error(TimeoutError()) == "TimeoutError"
+
+
+def _routine_decision(quote: str) -> TriageDecision:
+    return TriageDecision(
+        extracted_data=ClinicalExtraction(
+            chief_complaint="Knee osteoarthritis",
+            history_of_present_illness="Long-standing stable knee pain.",
+        ),
+        priority_tier="P4",
+        clinical_justification="Stable long-standing symptoms.",
+        confidence_score=0.95,
+        matched_criteria_rules=["P4_STABLE"],
+        citations=[SourceCitation(source_section="History", exact_quote=quote)],
+    )
+
+
+async def test_pipeline_second_opinion_disagreement_sends_to_review(
+    p4_pdf_path: Path,
+    isolated_settings: Settings,
+) -> None:
+    from dataclasses import replace
+
+    from referral_triage.parsers import parse_document
+    from referral_triage.schemas import SecondOpinion
+
+    settings = replace(isolated_settings, enable_second_opinion=True)
+    quote = " ".join((await parse_document(p4_pdf_path, settings)).text_content.split()[:4])
+    opinion = SecondOpinion(objective_findings=["x"], worst_plausible_cause="y", priority_tier="P2")
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[ToolCallPart(tool_name=info.output_tools[0].name, args=opinion.model_dump(mode="json"))])
+
+    pipeline = ReferralPipeline(
+        settings=settings,
+        agent=_make_stub_agent(_routine_decision(quote)),
+        second_opinion_agent=Agent(model=FunctionModel(respond), output_type=SecondOpinion),
+    )
+    result = await pipeline.process_file(p4_pdf_path, move_source=False)
+
+    assert result is not None
+    assert result.priority_tier == "P4"
+    assert result.requires_human_review is True
+    assert any("Second opinion" in r for r in result.review_reasons)
+    assert "Second Opinion" in (settings.output_dir / "P4" / f"{result.referral_id}.summary.md").read_text()
+
+
+async def test_pipeline_second_opinion_failure_sends_to_review_not_failed(
+    p4_pdf_path: Path,
+    isolated_settings: Settings,
+) -> None:
+    from dataclasses import replace
+
+    from referral_triage.parsers import parse_document
+    from referral_triage.schemas import SecondOpinion
+
+    settings = replace(isolated_settings, enable_second_opinion=True)
+    quote = " ".join((await parse_document(p4_pdf_path, settings)).text_content.split()[:4])
+
+    def explode(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise RuntimeError("model unavailable")
+
+    pipeline = ReferralPipeline(
+        settings=settings,
+        agent=_make_stub_agent(_routine_decision(quote)),
+        second_opinion_agent=Agent(model=FunctionModel(explode), output_type=SecondOpinion),
+    )
+    result = await pipeline.process_file(p4_pdf_path, move_source=False)
+
+    assert result is not None
+    assert result.second_opinion is None
+    assert "Second opinion could not be completed" in result.review_reasons

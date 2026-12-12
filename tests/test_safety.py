@@ -226,3 +226,32 @@ def test_red_flag_related_rules_exist_in_criteria() -> None:
     known = criteria_rule_ids(load_triage_criteria(repo_root / "config" / "triage_criteria.yaml"))
     assert GUARDRAIL_RULE_IDS <= known
     assert {rule.related_rule for rule in _red_flag_rules()} <= known
+
+
+def _second_opinion(tier: str):
+    from referral_triage.schemas import SecondOpinion
+
+    return SecondOpinion(objective_findings=["finding"], worst_plausible_cause="cause", priority_tier=tier)
+
+
+def test_more_urgent_second_opinion_forces_review_without_changing_tier() -> None:
+    payload = _text_payload("Routine knee review.")
+    result = apply_safety_checks(_decision("P3"), payload, "ref", second_opinion=_second_opinion("P2"))
+    assert result.priority_tier == "P3"
+    assert result.requires_human_review is True
+    assert any("Second opinion" in r and "P2" in r for r in result.review_reasons)
+    assert result.second_opinion is not None
+
+
+def test_less_urgent_or_equal_second_opinion_is_silent() -> None:
+    payload = _text_payload("Routine knee review.")
+    for tier in ("P3", "P4"):
+        result = apply_safety_checks(_decision("P3"), payload, "ref", second_opinion=_second_opinion(tier))
+        assert result.priority_tier == "P3"
+        assert not any("Second opinion" in r for r in result.review_reasons)
+
+
+def test_failed_second_opinion_forces_review() -> None:
+    result = apply_safety_checks(_decision("P4"), _text_payload("Routine knee review."), "ref", second_opinion_failed=True)
+    assert result.requires_human_review is True
+    assert "Second opinion could not be completed" in result.review_reasons

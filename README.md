@@ -56,4 +56,5 @@ python tests/run_evaluation.py --mode live
 
 # Run the harder 21-case live benchmark (long, ambiguous, conflicting, injection, scanned)
 python tests/run_hard_evaluation.py
+python tests/run_hard_evaluation.py --set held-out   # 30 cases written without sight of the safety rules
 ```

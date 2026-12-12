@@ -34,6 +34,7 @@ class Settings:
     llm_request_timeout_seconds: float = 90.0
     inference_timeout_seconds: float = 240.0
     llm_disable_thinking: bool = True
+    enable_second_opinion: bool = True
     max_workers: int = 1
     max_vision_pages: int = 10
     max_text_chars: int = 24_000

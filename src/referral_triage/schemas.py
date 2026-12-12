@@ -220,6 +220,27 @@ class TriageDecision(BaseModel):
     )
 
 
+class SecondOpinion(BaseModel):
+    """Framing-blind second read of a referral: objective findings, then a tier.
+
+    Sent to the model as a structured-output schema, so field order matters: the
+    tier comes last, after the model has listed the findings it is judging.
+    """
+
+    objective_findings: list[str] = Field(
+        ...,
+        description="One objective clinical fact per item: age, sex, symptoms with time course, examination findings, vital signs, test results",
+    )
+    worst_plausible_cause: str = Field(
+        ...,
+        description="The most serious condition these findings could plausibly represent",
+    )
+    priority_tier: PriorityTier = Field(
+        ...,
+        description="Tier the triage criteria require for that possibility",
+    )
+
+
 class ReferralTriageResult(TriageDecision):
     """Complete pipeline-assembled triage payload with enforced safety invariants."""
 
@@ -230,6 +251,10 @@ class ReferralTriageResult(TriageDecision):
     safety_overrides: list[str] = Field(
         default_factory=list,
         description="Deterministic physiological or grounding overrides applied by safety.py",
+    )
+    second_opinion: SecondOpinion | None = Field(
+        default=None,
+        description="Framing-blind second read; None when it was not run or did not complete",
     )
 
     @model_validator(mode="after")
