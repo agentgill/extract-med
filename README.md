@@ -15,6 +15,7 @@ A research prototype that reads a medical referral letter on your own computer, 
 3. The model reads it a second time, looking only at the objective findings and ignoring the referrer's tone, and gives a second tier.
 4. Fixed rules, not the model, then check the result: dangerous vital signs raise the tier to P1, every quote must appear word for word in the letter, and any disagreement or doubt sends the referral to a human review queue.
 5. A one-page summary and a machine-readable result are written to a folder for that tier.
+6. A reviewer worklist page, `output/worklist.html`, lists every processed referral with the most worrying first.
 
 | Tier | Meaning | Target |
 | --- | --- | --- |
@@ -93,6 +94,7 @@ ollama pull medgemma2:26b
 referral-triage health
 referral-triage process tests/fixtures/synthetic_referral_p1.pdf --keep-source
 referral-triage watch          # watches inbound_referrals/ until stopped
+referral-triage worklist --open   # rebuild and open the reviewer worklist page
 ```
 
 `process` and `watch` write into the current directory: `output/P1..P4/`, `review_queue/`, `logs/audit.jsonl` and `data/state.db`. Use `--base-dir` to put them elsewhere. Ollama keeps the model in memory for a few minutes; `ollama stop medgemma2:26b` releases it.
@@ -123,6 +125,7 @@ Add `--repeat 3` to check run-to-run stability and `--json-out FILE` to save per
 | `agent.py` | The two model calls (first pass and second opinion) through Pydantic AI |
 | `safety.py` | Deterministic checks: vital-sign guardrails, citation verification, human-review rules |
 | `store.py` | SQLite job state and the append-only audit log |
+| `worklist.py` | The static reviewer worklist page |
 | `schemas.py`, `config.py` | Data models and settings |
 
 Design choices that matter:

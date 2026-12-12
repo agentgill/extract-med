@@ -88,6 +88,8 @@ async def test_pipeline_routes_p1_to_output_and_review_queue(
     assert (isolated_settings.output_dir / "P1" / f"{result.referral_id}.triage.json").exists()
     assert (isolated_settings.output_dir / "P1" / f"{result.referral_id}.summary.md").exists()
     assert (isolated_settings.review_queue_dir / f"{result.referral_id}_{p1_pdf_path.name}").exists()
+    worklist = isolated_settings.worklist_path.read_text(encoding="utf-8")
+    assert result.referral_id in worklist and "Review needed" in worklist
     assert isolated_settings.audit_log_path.exists()
 
     audit_lines = isolated_settings.audit_log_path.read_text(encoding="utf-8").strip().splitlines()

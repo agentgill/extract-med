@@ -28,6 +28,7 @@ flowchart TD
     out["output/P1..P4/<br/>triage.json, summary.md, source file"]
     queue["review_queue/<br/>copy of the source file"]
     audit["logs/audit.jsonl and data/state.db"]
+    worklist["output/worklist.html<br/>all referrals, most worrying first"]
     clinician["Clinician verifies every output"]
 
     drop --> watcher --> hash
@@ -43,7 +44,7 @@ flowchart TD
     review -- "always" --> out
     review -- "yes" --> queue
     out --> audit
-    out --> clinician
+    out --> worklist --> clinician
     queue --> clinician
 ```
 

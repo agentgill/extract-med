@@ -108,3 +108,14 @@ def append_audit_log(audit_log_path: Path, entry: AuditLogEntry) -> None:
     finally:
         os.close(fd)
     _chmod_0600(audit_log_path)
+
+
+def write_secure_text(path: Path, content: str) -> None:
+    """Write a file readable only by its owner (0600); outputs may hold patient details."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, content.encode("utf-8"))
+    finally:
+        os.close(fd)
+    _chmod_0600(path)

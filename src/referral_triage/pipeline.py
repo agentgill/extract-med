@@ -25,9 +25,9 @@ from referral_triage.config import Settings, criteria_rule_ids, load_red_flags, 
 from referral_triage.parsers import parse_document
 from referral_triage.safety import (
     GUARDRAIL_RULE_IDS,
-    TIER_RANK,
     apply_safety_checks,
     compile_red_flag_rules,
+    review_priority,
 )
 from referral_triage.schemas import (
     AuditLogEntry,
@@ -36,6 +36,8 @@ from referral_triage.schemas import (
     TriageDecision,
 )
 from referral_triage.store import StateStore, append_audit_log
+from referral_triage.store import write_secure_text as _write_secure_text
+from referral_triage.worklist import write_worklist
 
 logger = logging.getLogger(__name__)
 
@@ -65,15 +67,6 @@ def build_referral_id(sha256_hash: str, filename: str) -> str:
     return f"{sha256_hash[:12]}_{safe_stem}"
 
 
-def _write_secure_text(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, content.encode("utf-8"))
-    finally:
-        os.close(fd)
-
-
 def _restrict_to_owner(path: Path) -> None:
     """Best-effort chmod 0600 for referral documents the pipeline has taken custody of."""
     try:
@@ -92,18 +85,18 @@ def render_markdown_summary(result: ReferralTriageResult) -> str:
     second = result.second_opinion
     # Display only: the stored tier is never changed here. When the second opinion is more
     # urgent, the reviewer sees that first instead of three sections down.
-    disagrees = second is not None and TIER_RANK[second.priority_tier] < TIER_RANK[result.priority_tier]
-    if second is not None and disagrees:
-        review_priority = (
-            f"`{second.priority_tier}` (second opinion is more urgent than the assigned tier; "
+    priority = review_priority(result)
+    if second is not None and priority != result.priority_tier:
+        priority_line = (
+            f"`{priority}` (second opinion is more urgent than the assigned tier; "
             f"most serious plausible cause: {second.worst_plausible_cause})"
         )
     else:
-        review_priority = f"`{result.priority_tier}`"
+        priority_line = f"`{priority}`"
     lines = [
         f"# Referral Triage Summary: `{result.referral_id}`",
         "",
-        f"- **Review Priority:** {review_priority}",
+        f"- **Review Priority:** {priority_line}",
         f"- **Assigned Tier:** `{result.priority_tier}`",
         f"- **Second Opinion Tier:** {f'`{second.priority_tier}`' if second is not None else 'not available'}",
         f"- **Requires Human Review:** `{'YES' if result.requires_human_review else 'NO'}`",
@@ -368,4 +361,12 @@ class ReferralPipeline:
             priority_tier=result.priority_tier,
             requires_human_review=result.requires_human_review,
         )
+        self._refresh_worklist()
         return result
+
+    def _refresh_worklist(self) -> None:
+        """Rebuild the reviewer worklist; a failure here must not fail the referral."""
+        try:
+            write_worklist(self.settings)
+        except Exception as exc:
+            logger.warning("Could not refresh the worklist (%s)", type(exc).__name__)

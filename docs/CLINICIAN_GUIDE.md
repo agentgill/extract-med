@@ -33,6 +33,17 @@ These are deliberately simple, general criteria written for the prototype. They 
 
 In the intended use a clinician looks at every referral. The review flag marks the ones to look at more carefully.
 
+## Where to look: the worklist
+
+Open `output/worklist.html` in a web browser. It lists every processed referral, most worrying first, and is rebuilt each time a referral is processed.
+
+- **Order.** Referrals are sorted by review priority: the more urgent of the first read's tier and the second opinion's tier. A referral the first read called P3 but the second opinion called P2 is listed with the P2s.
+- **Each row** shows the review priority, whether it is flagged for review, the presenting complaint, age and sex, and the second opinion's concern when the two reads disagree.
+- **Click a row** to see why it was flagged, the model's reasoning, the second opinion's findings, the quotes from the letter, and links to the full summary and the referral document.
+- **It does not record your decision.** There is no sign-off yet; the page is for reading only.
+
+The page is a plain file on the same computer. It loads nothing from the internet.
+
 ## How to read a summary
 
 | Section | What it tells you | How much to trust it |

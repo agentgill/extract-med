@@ -7,6 +7,7 @@ import asyncio
 import logging
 import os
 import signal
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -20,6 +21,7 @@ from rich.table import Table
 from referral_triage.config import Settings
 from referral_triage.pipeline import ReferralPipeline, describe_error
 from referral_triage.watcher import ReferralWatcher
+from referral_triage.worklist import write_worklist
 
 console = Console()
 
@@ -62,6 +64,7 @@ async def _run_single_file(file_path: Path, settings: Settings, copy_only: bool)
     table.add_row("Safety Overrides", "; ".join(result.safety_overrides) or "None")
     table.add_row("Review Reasons", "; ".join(result.review_reasons) or "None")
     console.print(table)
+    console.print(f"Reviewer worklist: {settings.worklist_path}")
     return 0
 
 
@@ -109,6 +112,9 @@ def cli(argv: list[str] | None = None) -> None:
         help="Do not relocate the source file into processing/output",
     )
 
+    work = sub.add_parser("worklist", help="Rebuild the reviewer worklist page from stored results")
+    work.add_argument("--open", action="store_true", help="Open the page in the default browser (macOS)")
+
     args = parser.parse_args(argv)
     default_settings = Settings(base_dir=args.base_dir)
     settings = Settings(
@@ -121,6 +127,13 @@ def cli(argv: list[str] | None = None) -> None:
         sys.exit(_check_runtime_health(settings))
     elif args.command == "process":
         sys.exit(asyncio.run(_run_single_file(args.file, settings, copy_only=args.keep_source)))
+    elif args.command == "worklist":
+        settings.ensure_directories()
+        path = write_worklist(settings)
+        console.print(f"Reviewer worklist written to {path}")
+        if args.open:
+            subprocess.run(["open", str(path)], check=False)
+        sys.exit(0)
     elif args.command == "watch":
         sys.exit(asyncio.run(_run_watch(settings)))
 

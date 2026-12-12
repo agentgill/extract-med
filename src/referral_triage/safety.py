@@ -299,3 +299,15 @@ def _dedupe_preserve_order(items: list[str]) -> list[str]:
             seen.add(item)
             out.append(item)
     return out
+
+
+def review_priority(result: ReferralTriageResult) -> str:
+    """The more urgent of the assigned tier and the second-opinion tier.
+
+    For ordering and display only: it tells a reviewer which referral to open first and
+    never replaces `priority_tier`.
+    """
+    second = result.second_opinion
+    if second is not None and TIER_RANK[second.priority_tier] < TIER_RANK[result.priority_tier]:
+        return second.priority_tier
+    return result.priority_tier

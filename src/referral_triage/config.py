@@ -79,6 +79,10 @@ class Settings:
         return self.base_dir / "output"
 
     @property
+    def worklist_path(self) -> Path:
+        return self.output_dir / "worklist.html"
+
+    @property
     def logs_dir(self) -> Path:
         return self.base_dir / "logs"
 
