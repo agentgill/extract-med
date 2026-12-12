@@ -8,4 +8,4 @@ File name: `YYYY-MM-DD-<subject>.md`. Do not put patient data in a report.
 - [2026-12-12: Second held-out set](2026-12-12-held-out-set-2.md)
 - [2026-12-12: Stability run](2026-12-12-stability-run.md)
 
-The `data/` directory contains the result of each case and each run (synthetic cases only).
+The `runs/` directory contains the result of each case and each run (synthetic cases only).

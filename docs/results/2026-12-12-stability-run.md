@@ -7,7 +7,7 @@ The second opinion gave stable results. In each run, each under-triage case went
 ## Procedure
 
 - Each of the three case sets ran three times (81 cases, 243 results).
-- The data for each case and each run is in `docs/results/data/2026-12-12-stability/`.
+- The data for each case and each run is in `docs/results/runs/2026-12-12-stability/`.
 - The first run of the three sets stopped before the end of the second held-out set, because the computer had to stop. Run 3 of the second held-out set was done again after that.
 
 ## Results for each run
