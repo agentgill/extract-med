@@ -47,7 +47,7 @@ The default model is `medgemma2:26b` (about 19 GB on disk, 18-26 GB of memory wh
 
 Global CLI flags: `--base-dir`, `--model`, `--base-url`. Environment overrides: `REFERRAL_MODEL`, `REFERRAL_LLM_BASE_URL`, `REFERRAL_LLM_API_KEY`.
 
-`ruff check .` and `mypy` are configured in `pyproject.toml` and both pass clean; run them before committing. There is no formatter, so match the existing style: `from __future__ import annotations`, full type hints, module docstrings, absolute imports from `referral_triage`.
+`ruff check .` and `mypy` are configured in `pyproject.toml` and both pass clean; run them before committing. GitHub Actions (`.github/workflows/ci.yml`) runs lint, type check, the offline tests and the mock evaluation on every push to `main`, on Python 3.11 and 3.12; it has no model, so the live checks stay manual. There is no formatter, so match the existing style: `from __future__ import annotations`, full type hints, module docstrings, absolute imports from `referral_triage`.
 
 Run `pytest` and the mock evaluation after any change to `safety.py`, `schemas.py`, `pipeline.py`, or `parsers.py`.
 
