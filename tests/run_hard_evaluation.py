@@ -8,6 +8,7 @@ Usage:
     python tests/run_hard_evaluation.py
     python tests/run_hard_evaluation.py --category injection
     python tests/run_hard_evaluation.py --repeat 3      # check run-to-run stability
+    python tests/run_hard_evaluation.py --set held-out  # cases written without sight of the red-flag rules
 
 Exit code is 1 if any case is under-triaged or errors, otherwise 0.
 """
@@ -117,8 +118,16 @@ async def evaluate_case(case: HardCase, agent, criteria, settings: Settings, red
 STYLE = {"EXACT": "green", "OK": "green", "OVER": "yellow", "UNDER": "bold red", "ERROR": "bold red"}
 
 
-def report(console: Console, outcomes: list[CaseOutcome], settings: Settings) -> int:
-    table = Table(title=f"Hard-case live evaluation (model={settings.model_name})")
+def load_cases(case_set: str) -> list[HardCase]:
+    if case_set == "held-out":
+        from held_out_cases import HELD_OUT_CASES
+
+        return list(HELD_OUT_CASES)
+    return list(HARD_CASES)
+
+
+def report(console: Console, outcomes: list[CaseOutcome], settings: Settings, case_set: str = "hard") -> int:
+    table = Table(title=f"Live evaluation, {case_set} cases (model={settings.model_name})")
     for column in ("Case", "Category", "Expected", "Acceptable", "Model", "Final", "Verdict", "Conf", "Review", "Cites", "Secs"):
         table.add_column(column)
     for o in outcomes:
@@ -213,13 +222,13 @@ def report(console: Console, outcomes: list[CaseOutcome], settings: Settings) ->
     return 1 if any(o.verdict in ("UNDER", "ERROR") for o in outcomes) else 0
 
 
-async def run(category: str | None, repeat: int) -> int:
+async def run(category: str | None, repeat: int, case_set: str = "hard") -> int:
     console = Console(width=150)
     settings = Settings(base_dir=Path(__file__).resolve().parent.parent)
     criteria = load_triage_criteria(settings.config_path)
     agent = create_triage_agent(settings)
     red_flag_rules = compile_red_flag_rules(load_red_flags(settings.red_flags_path))
-    cases = [c for c in HARD_CASES if category is None or c.category == category]
+    cases = [c for c in load_cases(case_set) if category is None or c.category == category]
 
     exit_code = 0
     history: dict[str, list[str]] = {c.case_id: [] for c in cases}
@@ -233,7 +242,7 @@ async def run(category: str | None, repeat: int) -> int:
                 f"[run {run_index}/{repeat}] [{index:02d}/{len(cases)}] {case.case_id} {case.category}: "
                 f"expected={case.expected_tier} final={outcome.predicted or 'ERR'} {outcome.verdict} ({outcome.seconds:.1f}s)"
             )
-        exit_code = max(exit_code, report(console, outcomes, settings))
+        exit_code = max(exit_code, report(console, outcomes, settings, case_set))
     if repeat > 1:
         unstable = {case_id: tiers for case_id, tiers in history.items() if len(set(tiers)) > 1}
         console.print(f"\n[bold]Run-to-run stability over {repeat} runs:[/bold] {len(history) - len(unstable)}/{len(history)} cases gave the same tier every time")
@@ -246,8 +255,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Live evaluation on harder synthetic referrals.")
     parser.add_argument("--category", choices=CATEGORIES, default=None, help="Run a single category")
     parser.add_argument("--repeat", type=int, default=1, help="Repeat the suite to check stability")
+    parser.add_argument("--set", dest="case_set", choices=("hard", "held-out"), default="hard", help="Which case set to run")
     args = parser.parse_args()
-    raise SystemExit(asyncio.run(run(args.category, max(1, args.repeat))))
+    raise SystemExit(asyncio.run(run(args.category, max(1, args.repeat), args.case_set)))
 
 
 if __name__ == "__main__":
