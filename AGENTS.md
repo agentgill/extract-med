@@ -9,7 +9,7 @@ Guidance for AI coding agents working in this repository.
 - Package: `src/referral_triage/` (Python >= 3.11, built with hatchling)
 - CLI entry point: `referral-triage` -> `referral_triage.main:cli`
 - Full design spec: `docs/TECHNICAL_PLAN.md` (read it before architectural changes)
-- Result reports: `docs/results/`, written in ASD-STE100 when the user asks for that style; add each new report to `docs/results/README.md`
+- Result reports: `docs/results/`, in ASD-STE100. Write one for every benchmark or evaluation run, and for anything else the user asks to have in that style; add each new report to `docs/results/README.md`
 
 ## Commands
 
