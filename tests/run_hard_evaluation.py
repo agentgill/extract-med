@@ -137,6 +137,10 @@ def load_cases(case_set: str) -> list[HardCase]:
         from held_out_cases import HELD_OUT_CASES
 
         return list(HELD_OUT_CASES)
+    if case_set == "held-out-2":
+        from held_out_cases_2 import HELD_OUT_CASES_2
+
+        return list(HELD_OUT_CASES_2)
     return list(HARD_CASES)
 
 
@@ -277,7 +281,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Live evaluation on harder synthetic referrals.")
     parser.add_argument("--category", choices=CATEGORIES, default=None, help="Run a single category")
     parser.add_argument("--repeat", type=int, default=1, help="Repeat the suite to check stability")
-    parser.add_argument("--set", dest="case_set", choices=("hard", "held-out"), default="hard", help="Which case set to run")
+    parser.add_argument("--set", dest="case_set", choices=("hard", "held-out", "held-out-2"), default="hard", help="Which case set to run")
     args = parser.parse_args()
     raise SystemExit(asyncio.run(run(args.category, max(1, args.repeat), args.case_set)))
 
