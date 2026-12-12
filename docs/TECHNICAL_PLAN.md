@@ -1,5 +1,24 @@
 # Technical Plan: Local Medical Referral Prioritization System
 
+> **This is the original design specification, kept for reference. The implementation has moved on.**
+> For the current behaviour see the [README](../README.md), the [pipeline diagram](diagram/pipeline.md) and [`AGENTS.md`](../AGENTS.md).
+
+## Changes since this plan
+
+- **Second opinion added.** Every text referral gets a second model call that lists only the objective findings and assigns a tier while ignoring the referrer's framing. A more urgent second opinion, or a failed one, forces human review. This is now the main defence against tiers that are too low. The plan does not describe it.
+- **Model confidence is not a usable signal.** The plan relies on a 0.85 confidence threshold for escalation. In testing the model reported 0.85 to 1.00 even on wrong answers, so the threshold never fires. It remains in the code as a floor.
+- **Red-flag phrase rules added, with limited value.** `config/red_flags.yaml` holds phrase rules that force review. They did not generalise to letters they were not written against.
+- **Default model is the 26B variant** (`medgemma2:26b`), not the smaller model, because it gives fewer tiers that are too low.
+- **Structured output needed workarounds.** Field order in the model-facing schemas is deliberate, the output cap is sent as `max_tokens`, and model "thinking" is disabled. See `AGENTS.md`.
+- **Prompt-delimiter defence.** Document text and filenames are stripped of anything imitating the prompt's fence markup, and such referrals are forced to review.
+- **Retries.** Model calls retry when the local runtime is unreachable, for example while it restarts.
+- **The LiteRT-LM runtime described below was never tested.** Only Ollama has been used.
+- **Benchmarks.** Three synthetic case sets and a stability run exist; see [`docs/results/`](results/README.md).
+
+---
+
+The original plan follows unchanged.
+
 Target Architecture & Workflow Specification for Offline Apple Silicon Deployment Using MedGemma 2 and Pydantic AI.
 
 ## 1. Objective & Scope

@@ -1,60 +1,143 @@
-# Local Medical Referral Prioritization System (Pilot)
+# Local Medical Referral Triage (proof of concept)
 
-Offline, zero-egress Apple Silicon Python service for medical referral ingestion, structured clinical extraction, programmatic citation verification, and priority tiering (P1–P4) using **MedGemma 2** and **Pydantic AI**.
+A research prototype that reads a medical referral letter on your own computer, pulls out the clinical details, and suggests a priority from P1 (emergency) to P4 (routine) for a clinician to check. It runs fully offline with the MedGemma 2 model through Ollama. No referral content leaves the machine.
 
-> **Clinical Safety Notice:** MedGemma 2 is an open developer foundation model, not a cleared medical device. Outputs are decision-support heuristics only and require human-in-the-loop (HITL) clinician verification before any clinical or scheduling action.
+> **This is not a medical device and must not be used for patient care.**
+> It is a proof of concept. It has only been tested on synthetic (invented) referral letters, the "correct" priorities in those tests were assigned by software and have not been validated by a clinician, and the model gives a priority that is too low for roughly 1 referral in 16. Every output is a suggestion that a qualified clinician must verify.
 
-## Architecture
+- **Clinicians and medical reviewers:** start with the [Clinician guide](docs/CLINICIAN_GUIDE.md).
+- **Engineers:** start with [Quick start](#quick-start) and the [pipeline diagram](docs/diagram/pipeline.md).
 
-See [docs/TECHNICAL_PLAN.md](docs/TECHNICAL_PLAN.md) for the full architecture specification.
+## What it does
 
-Key components:
-- `src/referral_triage/parsers.py`: Magic-byte sniffing, PDF (`pymupdf`) with 150 DPI vision fallback & page caps, DOCX (`python-docx`) with Markdown tables, hardened C-CDA XML (`lxml` with `resolve_entities=False, no_network=True`), and raster images.
-- `src/referral_triage/agent.py`: Pydantic AI `Agent` configured with `OpenAIChatModel` + `OpenAIProvider` at `temperature=0.0`, prompt-injection delimiters, and `TriageDecision` schema enforcement.
-- `src/referral_triage/safety.py`: Deterministic physiological guardrails (e.g., `SpO2 < 90% -> P1`), programmatic verbatim citation verification, and low-confidence / P1 human-review escalation.
-- `src/referral_triage/store.py`: SQLite WAL deduplication & job state store (`data/state.db`) plus `0600` append-only `logs/audit.jsonl`.
-- `src/referral_triage/watcher.py` & `pipeline.py`: Thread-safe `watchdog` + `asyncio.Queue` with `max_workers=1`, write-stabilization debounce, startup crash recovery, and dead-letter routing (`review_queue/failed/`).
+1. A referral (PDF, Word document, C-CDA XML or a scanned image) is dropped into a folder.
+2. The model reads it, extracts the clinical details, assigns a priority tier and quotes the sentences it relied on.
+3. The model reads it a second time, looking only at the objective findings and ignoring the referrer's tone, and gives a second tier.
+4. Fixed rules, not the model, then check the result: dangerous vital signs raise the tier to P1, every quote must appear word for word in the letter, and any disagreement or doubt sends the referral to a human review queue.
+5. A one-page summary and a machine-readable result are written to a folder for that tier.
 
-## Quick Start (macOS Apple Silicon)
+| Tier | Meaning | Target |
+| --- | --- | --- |
+| P1 | Emergency, immediate intervention | Same day |
+| P2 | Urgent outpatient review, including suspected cancer | 24 to 72 hours |
+| P3 | Semi-urgent outpatient review | 2 to 4 weeks |
+| P4 | Routine | Standard queue |
 
-### 1. Create Python 3.12 Virtual Environment & Install
+The tier definitions are in [`config/triage_criteria.yaml`](config/triage_criteria.yaml) and can be edited.
 
-```bash
-/opt/homebrew/bin/python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
+## What a summary looks like
+
+This is the top of the summary for a synthetic referral: a 4-year-old with a firm swelling in one flank, sent as constipation. The model's first pass gave P3. The second opinion disagreed, so the summary leads with that.
+
+```text
+# Referral Triage Summary
+
+- Review Priority: P2 (second opinion is more urgent than the assigned tier;
+  most serious plausible cause: Renal malignancy (e.g., Wilms tumor))
+- Assigned Tier: P3
+- Second Opinion Tier: P2
+- Requires Human Review: YES
+
+## Source Citations
+1. [VERIFIED] Physical Examination: "I can feel a firm, smooth swelling filling
+   the left flank, about the size of an orange; ..."
+2. [VERIFIED] Urine Dipstick: "Urine dipstick today: blood 2+, protein trace, ..."
 ```
 
-### 2. Run Offline Test Suite & Evaluation Harness
+## How well it works
+
+All figures are for the `medgemma2:26b` model on 81 synthetic referrals, each run three times. Full reports are in [`docs/results/`](docs/results/README.md).
+
+| Case set | Cases | Tier acceptable | Tier too low | Too-low cases sent to human review |
+| --- | --- | --- | --- | --- |
+| Hard cases | 21 | 19 | 2 | all, on every run |
+| Held-out set 1 | 30 | 29 | 1 | all, on every run |
+| Held-out set 2 | 30 | 26 to 28 | 0 to 2 | all, on every run |
+
+- **Every quote was verified** against the source letter in all 243 results.
+- **Results were stable:** 77 of 81 cases gave identical tiers on all three runs.
+- **The second opinion is what catches the misses.** In each case the model had accepted a referrer's reassuring explanation; the second read, which ignores the framing, did not.
+- **It over-flags.** Between 43% and 71% of referrals were sent to human review, depending on the case set.
+
+### Known limitations
+
+- **Synthetic data only.** Real referrals are messier: handwriting, missing pages, several problems in one letter.
+- **No clinical validation.** The expected tiers were written by software agents. [Review sheets](docs/clinical_review/README.md) are provided so a clinician can check them.
+- **Small numbers.** Five too-low results in 81 cases is not enough to estimate how often a miss would go unflagged.
+- **The model's stated confidence is meaningless.** It stays between 0.85 and 1.00 even on wrong answers.
+- **The phrase-based red-flag rules do not generalise.** They caught nothing on letters they were not written against.
+- **Extraction has gaps.** Medications or patient sex are sometimes missed. Empty fields are shown as "not extracted", never as "none".
+- **One platform.** Tested on macOS with Apple Silicon only.
+
+## Quick start
+
+Requirements: macOS on Apple Silicon, Python 3.11 or later, and [Ollama](https://ollama.com). The default model needs about 19 GB of disk and 18 to 26 GB of memory while loaded; development was done on a machine with 48 GB.
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+
+# Offline checks: no model needed, a few seconds
 pytest
 python tests/run_evaluation.py --mode mock
 ```
 
-### 3. Run Against Local Ollama + MedGemma 2
+To run against the model:
 
 ```bash
-# Requires Ollama v0.40.20+ (start `ollama serve` only if Ollama is not already running)
-ollama pull medgemma2:26b   # default; about 19 GB on disk, 18-26 GB of memory while loaded
-# Smaller and lighter, but under-triages more hard cases: ollama pull medgemma2 && export REFERRAL_MODEL=medgemma2
+ollama pull medgemma2:26b
+# Smaller alternative (about 8 GB), which gives too-low tiers more often:
+#   ollama pull medgemma2 && export REFERRAL_MODEL=medgemma2
 
-# Verify endpoint
 referral-triage health
-
-# Process a single referral
 referral-triage process tests/fixtures/synthetic_referral_p1.pdf --keep-source
-
-# Start the continuous folder watcher
-referral-triage watch
-
-# Run the opt-in live smoke tests (real pipeline on four fixtures)
-REFERRAL_LIVE_TESTS=1 pytest tests/test_live_smoke.py
-
-# Run the 20-case clinical evaluation benchmark against live Ollama
-python tests/run_evaluation.py --mode live
-
-# Run the harder 21-case live benchmark (long, ambiguous, conflicting, injection, scanned)
-python tests/run_hard_evaluation.py
-python tests/run_hard_evaluation.py --set held-out   # 30 cases written without sight of the safety rules
+referral-triage watch          # watches inbound_referrals/ until stopped
 ```
+
+`process` and `watch` write into the current directory: `output/P1..P4/`, `review_queue/`, `logs/audit.jsonl` and `data/state.db`. Use `--base-dir` to put them elsewhere. Ollama keeps the model in memory for a few minutes; `ollama stop medgemma2:26b` releases it.
+
+Use of MedGemma is subject to the [Health AI Developer Foundations terms of use](https://developers.google.com/health-ai-developer-foundations/terms), which you must accept separately. This repository does not include the model.
+
+## Tests and benchmarks
+
+```bash
+ruff check . && mypy                                   # lint and type check
+pytest                                                 # offline unit tests
+REFERRAL_LIVE_TESTS=1 pytest tests/test_live_smoke.py  # real pipeline on four fixtures, about 40 seconds
+python tests/run_evaluation.py --mode live             # 20 simple cases
+python tests/run_hard_evaluation.py                    # 21 hard cases: long, ambiguous, conflicting, prompt injection, scans
+python tests/run_hard_evaluation.py --set held-out     # 30 cases written without sight of the safety rules
+python tests/run_hard_evaluation.py --set held-out-2   # 30 cases written without sight of the second opinion
+```
+
+Add `--repeat 3` to check run-to-run stability and `--json-out FILE` to save per-case results. The offline checks run in CI on every push; the benchmarks need a local model and are run by hand.
+
+## How it is built
+
+| Module | Role |
+| --- | --- |
+| `watcher.py` | Watches the inbound folder and queues files once they have finished copying |
+| `pipeline.py` | Hashing, duplicate detection, orchestration, output files, audit log |
+| `parsers.py` | PDF, DOCX, C-CDA XML and image parsing, with hardened XML handling |
+| `agent.py` | The two model calls (first pass and second opinion) through Pydantic AI |
+| `safety.py` | Deterministic checks: vital-sign guardrails, citation verification, human-review rules |
+| `store.py` | SQLite job state and the append-only audit log |
+| `schemas.py`, `config.py` | Data models and settings |
+
+Design choices that matter:
+
+- **Rules can only raise urgency.** Nothing in code lowers a tier the model assigned.
+- **Referral text is treated as untrusted input.** It is fenced in the prompt, and attempts to fake the fence are neutralised and flagged.
+- **Zero egress.** The only network call is to the local model endpoint. There is no telemetry.
+- **Output files are owner-readable only** (`0600`), and log lines carry a referral ID and tier, never patient details.
+
+More detail: [pipeline diagram](docs/diagram/pipeline.md), [`AGENTS.md`](AGENTS.md) (the most current engineering notes, written for coding agents but readable by people), and the [original technical plan](docs/TECHNICAL_PLAN.md).
+
+## Data and privacy
+
+Everything in this repository is synthetic. Do not add real patient data to issues, pull requests, tests or documentation. If you run the tool on real documents, the runtime folders will contain patient information and are your responsibility to protect; they are excluded from git by default.
+
+## Contributing
+
+Issues and pull requests are welcome. Please run `ruff check .`, `mypy` and `pytest` first, and re-run the live benchmarks after any change to the prompts, schemas or triage criteria, because the offline tests cannot detect a change in model behaviour. See [`SECURITY.md`](SECURITY.md) for reporting security problems.
