@@ -33,6 +33,8 @@ class Settings:
     llm_max_output_tokens: int = 2000
     llm_request_timeout_seconds: float = 90.0
     inference_timeout_seconds: float = 240.0
+    llm_connection_retries: int = 2
+    llm_connection_retry_wait_seconds: float = 10.0
     llm_disable_thinking: bool = True
     enable_second_opinion: bool = True
     max_workers: int = 1

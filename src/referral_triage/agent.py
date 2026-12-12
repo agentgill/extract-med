@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from collections.abc import Sequence
+from typing import Any, TypeVar
 
 import yaml
 from pydantic_ai import Agent, BinaryContent, NativeOutput
+from pydantic_ai.exceptions import ModelConnectionError, ModelHTTPError
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.providers.openai import OpenAIProvider
@@ -17,6 +19,8 @@ from referral_triage.safety import neutralize_prompt_delimiters
 from referral_triage.schemas import ReferralPayload, SecondOpinion, TriageDecision
 
 logger = logging.getLogger(__name__)
+
+OutputT = TypeVar("OutputT")
 
 SYSTEM_PROMPT = """You are a clinical intake triage auditor assisting clinicians with medical referral prioritization.
 
@@ -117,6 +121,45 @@ def build_user_prompt(
     return parts
 
 
+def _is_transient_model_error(error: BaseException) -> bool:
+    """True when the local runtime was unreachable or failed server-side, for example mid-restart."""
+    if isinstance(error, ModelConnectionError):
+        return True
+    return isinstance(error, ModelHTTPError) and error.status_code >= 500
+
+
+async def _run_agent(
+    agent: Agent[None, OutputT],
+    prompt: str | Sequence[str | BinaryContent],
+    settings: Settings,
+) -> OutputT:
+    """Run one inference, bounded by the timeout, retrying only when the runtime was unreachable.
+
+    Ollama restarts itself when it auto-updates; without this a referral in flight at that
+    moment fails. Timeouts and invalid output are not retried here.
+    """
+    attempt = 0
+    while True:
+        try:
+            result = await asyncio.wait_for(
+                agent.run(prompt),
+                timeout=settings.inference_timeout_seconds,
+            )
+            return result.output
+        except Exception as exc:
+            if attempt >= settings.llm_connection_retries or not _is_transient_model_error(exc):
+                raise
+            attempt += 1
+            logger.warning(
+                "Model runtime unreachable (%s); retry %d of %d in %g s",
+                type(exc).__name__,
+                attempt,
+                settings.llm_connection_retries,
+                settings.llm_connection_retry_wait_seconds,
+            )
+            await asyncio.sleep(settings.llm_connection_retry_wait_seconds)
+
+
 async def run_triage_inference(
     payload: ReferralPayload,
     criteria: dict[str, Any],
@@ -126,11 +169,7 @@ async def run_triage_inference(
     """Execute structured clinical triage inference against the local LLM runtime."""
     active_agent = agent if agent is not None else create_triage_agent(settings)
     prompt = build_user_prompt(payload, criteria)
-    result = await asyncio.wait_for(
-        active_agent.run(prompt),
-        timeout=settings.inference_timeout_seconds,
-    )
-    return result.output
+    return await _run_agent(active_agent, prompt, settings)
 
 
 def create_second_opinion_agent(
@@ -170,11 +209,7 @@ async def run_second_opinion(
 ) -> SecondOpinion:
     """Second, framing-blind read of a text referral. Callers skip image-only inputs."""
     active_agent = agent if agent is not None else create_second_opinion_agent(settings)
-    result = await asyncio.wait_for(
-        active_agent.run(build_second_opinion_prompt(payload, criteria)),
-        timeout=settings.inference_timeout_seconds,
-    )
-    return result.output
+    return await _run_agent(active_agent, build_second_opinion_prompt(payload, criteria), settings)
 
 
 async def try_second_opinion(

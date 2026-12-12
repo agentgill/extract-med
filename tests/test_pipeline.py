@@ -233,3 +233,61 @@ async def test_pipeline_second_opinion_failure_sends_to_review_not_failed(
     assert result is not None
     assert result.second_opinion is None
     assert "Second opinion could not be completed" in result.review_reasons
+
+
+def _flaky_agent(decision: TriageDecision, failures: list[Exception]) -> tuple[Agent[None, TriageDecision], list[int]]:
+    """Stub agent that raises each queued error once, then returns `decision`."""
+    calls = [0]
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        calls[0] += 1
+        if failures:
+            raise failures.pop(0)
+        return ModelResponse(parts=[ToolCallPart(tool_name=info.output_tools[0].name, args=decision.model_dump(mode="json"))])
+
+    return Agent(model=FunctionModel(respond), output_type=TriageDecision), calls
+
+
+async def _first_words(path: Path, settings: Settings) -> str:
+    from referral_triage.parsers import parse_document
+
+    return " ".join((await parse_document(path, settings)).text_content.split()[:4])
+
+
+async def test_pipeline_retries_when_model_runtime_restarts(p4_pdf_path: Path, isolated_settings: Settings) -> None:
+    from pydantic_ai.exceptions import ModelConnectionError, ModelHTTPError
+
+    decision = _routine_decision(await _first_words(p4_pdf_path, isolated_settings))
+    agent, calls = _flaky_agent(
+        decision,
+        [ModelHTTPError(500, "stub"), ModelConnectionError("stub", "Connection error.")],
+    )
+    pipeline = ReferralPipeline(settings=isolated_settings, agent=agent)
+    result = await pipeline.process_file(p4_pdf_path, move_source=False)
+
+    assert result is not None
+    assert result.priority_tier == "P4"
+    assert calls[0] == 3
+
+
+async def test_pipeline_gives_up_after_connection_retries(p4_pdf_path: Path, isolated_settings: Settings) -> None:
+    from pydantic_ai.exceptions import ModelConnectionError
+
+    decision = _routine_decision(await _first_words(p4_pdf_path, isolated_settings))
+    agent, calls = _flaky_agent(decision, [ModelConnectionError("stub", "Connection error.") for _ in range(5)])
+    pipeline = ReferralPipeline(settings=isolated_settings, agent=agent)
+
+    assert await pipeline.process_file(p4_pdf_path, move_source=False) is None
+    assert isinstance(pipeline.last_error, ModelConnectionError)
+    assert calls[0] == 1 + isolated_settings.llm_connection_retries
+
+
+async def test_pipeline_does_not_retry_client_errors(p4_pdf_path: Path, isolated_settings: Settings) -> None:
+    from pydantic_ai.exceptions import ModelHTTPError
+
+    decision = _routine_decision(await _first_words(p4_pdf_path, isolated_settings))
+    agent, calls = _flaky_agent(decision, [ModelHTTPError(404, "stub")])
+    pipeline = ReferralPipeline(settings=isolated_settings, agent=agent)
+
+    assert await pipeline.process_file(p4_pdf_path, move_source=False) is None
+    assert calls[0] == 1
