@@ -141,3 +141,7 @@ Everything in this repository is synthetic. Do not add real patient data to issu
 ## Contributing
 
 Issues and pull requests are welcome. Please run `ruff check .`, `mypy` and `pytest` first, and re-run the live benchmarks after any change to the prompts, schemas or triage criteria, because the offline tests cannot detect a change in model behaviour. See [`SECURITY.md`](SECURITY.md) for reporting security problems.
+
+## License
+
+Apache License 2.0; see [`LICENSE`](LICENSE). The software is provided "as is", without warranty of any kind. The licence covers this code only, not the MedGemma model, which has its own terms.
