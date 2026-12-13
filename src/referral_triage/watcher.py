@@ -80,7 +80,7 @@ class _InboundEventHandler(FileSystemEventHandler):
 
 
 class ReferralWatcher:
-    """Monitors inbound_referrals/ with startup recovery and bounded worker concurrency."""
+    """Monitors io/inbound_referrals/ with startup recovery and bounded worker concurrency."""
 
     def __init__(
         self,
@@ -93,7 +93,7 @@ class ReferralWatcher:
         self._stop_event = asyncio.Event()
 
     def enqueue_startup_files(self) -> int:
-        """Recover orphaned files in processing/ and enqueue waiting files in inbound_referrals/."""
+        """Recover orphaned files in io/processing/ and enqueue waiting files in io/inbound_referrals/."""
         count = 0
         for folder in (self.settings.processing_dir, self.settings.inbound_dir):
             if not folder.exists():

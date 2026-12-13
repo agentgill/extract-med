@@ -15,7 +15,7 @@ A research prototype that reads a medical referral letter on your own computer, 
 3. The model reads it a second time, looking only at the objective findings and ignoring the referrer's tone, and gives a second tier.
 4. Fixed rules, not the model, then check the result: dangerous vital signs raise the tier to P1, every quote must appear word for word in the letter, and any disagreement or doubt sends the referral to a human review queue.
 5. A one-page summary and a machine-readable result are written to a folder for that tier.
-6. A reviewer worklist page, `output/worklist.html`, lists every processed referral with the most worrying first.
+6. A reviewer worklist page, `io/output/worklist.html`, lists every processed referral with the most worrying first.
 
 | Tier | Meaning | Target |
 | --- | --- | --- |
@@ -93,11 +93,11 @@ ollama pull medgemma2:26b
 
 referral-triage health
 referral-triage process tests/fixtures/synthetic_referral_p1.pdf --keep-source
-referral-triage watch          # watches inbound_referrals/ until stopped
+referral-triage watch          # watches io/inbound_referrals/ until stopped
 referral-triage worklist --open   # rebuild and open the reviewer worklist page
 ```
 
-`process` and `watch` write into the current directory: `output/P1..P4/`, `review_queue/`, `logs/audit.jsonl` and `data/state.db`. Use `--base-dir` to put them elsewhere. Ollama keeps the model in memory for a few minutes; `ollama stop medgemma2:26b` releases it.
+`process` and `watch` write into the current directory: `io/output/P1..P4/`, `io/review_queue/`, `logs/audit.jsonl` and `data/state.db`. Use `--base-dir` to put them elsewhere. Ollama keeps the model in memory for a few minutes; `ollama stop medgemma2:26b` releases it.
 
 Use of MedGemma is subject to the [Health AI Developer Foundations terms of use](https://developers.google.com/health-ai-developer-foundations/terms), which you must accept separately. This repository does not include the model.
 

@@ -55,16 +55,21 @@ class Settings:
         return self.base_dir / "config" / "red_flags.yaml"
 
     @property
+    def io_dir(self) -> Path:
+        """Parent of every folder that referral documents and results pass through."""
+        return self.base_dir / "io"
+
+    @property
     def inbound_dir(self) -> Path:
-        return self.base_dir / "inbound_referrals"
+        return self.io_dir / "inbound_referrals"
 
     @property
     def processing_dir(self) -> Path:
-        return self.base_dir / "processing"
+        return self.io_dir / "processing"
 
     @property
     def review_queue_dir(self) -> Path:
-        return self.base_dir / "review_queue"
+        return self.io_dir / "review_queue"
 
     @property
     def duplicates_dir(self) -> Path:
@@ -76,7 +81,7 @@ class Settings:
 
     @property
     def output_dir(self) -> Path:
-        return self.base_dir / "output"
+        return self.io_dir / "output"
 
     @property
     def worklist_path(self) -> Path:

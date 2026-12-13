@@ -1,6 +1,6 @@
 """Reviewer worklist: one offline HTML page listing every processed referral.
 
-The page is rebuilt from the `*.triage.json` files under `output/` and ordered by review
+The page is rebuilt from the `*.triage.json` files under `io/output/` and ordered by review
 priority (the more urgent of the assigned tier and the second-opinion tier), so a
 reviewer opens the most worrying referrals first. It is a static file: no scripts, no
 external resources, and a Content-Security-Policy that forbids both. Everything shown
@@ -159,7 +159,7 @@ def render_worklist_html(entries: list[WorklistEntry], base: Path, generated_at:
 
 
 def write_worklist(settings: Settings) -> Path:
-    """Rebuild `output/worklist.html` (owner-readable only) and return its path."""
+    """Rebuild `io/output/worklist.html` (owner-readable only) and return its path."""
     path = settings.worklist_path
     write_secure_text(path, render_worklist_html(load_entries(settings), path.parent))
     return path

@@ -101,7 +101,7 @@ def cli(argv: list[str] | None = None) -> None:
     parser.add_argument("--base-url", type=str, default=None, help="Override OpenAI-compatible base URL")
 
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("watch", help="Watch inbound_referrals/ continuously")
+    sub.add_parser("watch", help="Watch io/inbound_referrals/ continuously")
     sub.add_parser("health", help="Verify local Ollama / LiteRT-LM endpoint availability")
 
     proc = sub.add_parser("process", help="Process a single referral document")
@@ -109,7 +109,7 @@ def cli(argv: list[str] | None = None) -> None:
     proc.add_argument(
         "--keep-source",
         action="store_true",
-        help="Do not relocate the source file into processing/output",
+        help="Do not relocate the source file into io/processing and io/output",
     )
 
     work = sub.add_parser("worklist", help="Rebuild the reviewer worklist page from stored results")

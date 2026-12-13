@@ -312,7 +312,7 @@ class ReferralPipeline:
                 "Failed to process %s (%s)%s",
                 working_path.name,
                 describe_error(exc),
-                "; moved to review_queue/failed/" if move_source else "",
+                "; moved to io/review_queue/failed/" if move_source else "",
             )
             if move_source:
                 self._move_to_failed(working_path, sha256_hash, exc)

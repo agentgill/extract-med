@@ -35,7 +35,7 @@ In the intended use a clinician looks at every referral. The review flag marks t
 
 ## Where to look: the worklist
 
-Open `output/worklist.html` in a web browser. It lists every processed referral, most worrying first, and is rebuilt each time a referral is processed.
+Open `io/output/worklist.html` in a web browser. It lists every processed referral, most worrying first, and is rebuilt each time a referral is processed.
 
 - **Order.** Referrals are sorted by review priority: the more urgent of the first read's tier and the second opinion's tier. A referral the first read called P3 but the second opinion called P2 is listed with the P2s.
 - **Each row** shows the review priority, whether it is flagged for review, the presenting complaint, age and sex, and the second opinion's concern when the two reads disagree.

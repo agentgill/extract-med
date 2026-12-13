@@ -8,12 +8,5 @@ build/
 *.egg-info/
 data/
 logs/
-inbound_referrals/*
-!inbound_referrals/.gitkeep
-processing/*
-!processing/.gitkeep
-review_queue/*
-!review_queue/.gitkeep
-output/*
-!output/.gitkeep
+io/
 .DS_Store
