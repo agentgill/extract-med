@@ -88,12 +88,8 @@ class Settings:
         return self.output_dir / "worklist.html"
 
     @property
-    def logs_dir(self) -> Path:
-        return self.base_dir / "logs"
-
-    @property
     def audit_log_path(self) -> Path:
-        return self.logs_dir / "audit.jsonl"
+        return self.data_dir / "audit.jsonl"
 
     @property
     def data_dir(self) -> Path:
@@ -111,7 +107,6 @@ class Settings:
             self.review_queue_dir,
             self.duplicates_dir,
             self.failed_dir,
-            self.logs_dir,
             self.data_dir,
             *(self.output_dir / tier for tier in ("P1", "P2", "P3", "P4")),
         ]

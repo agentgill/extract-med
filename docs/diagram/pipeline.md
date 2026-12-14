@@ -27,7 +27,7 @@ flowchart TD
 
     out["io/output/P1..P4/<br/>triage.json, summary.md, source file"]
     queue["io/review_queue/<br/>copy of the source file"]
-    audit["logs/audit.jsonl and data/state.db"]
+    audit["data/audit.jsonl and data/state.db"]
     worklist["io/output/worklist.html<br/>all referrals, most worrying first"]
     clinician["Clinician verifies every output"]
 

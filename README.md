@@ -97,7 +97,7 @@ referral-triage watch          # watches io/inbound_referrals/ until stopped
 referral-triage worklist --open   # rebuild and open the reviewer worklist page
 ```
 
-`process` and `watch` write into the current directory: `io/output/P1..P4/`, `io/review_queue/`, `logs/audit.jsonl` and `data/state.db`. Use `--base-dir` to put them elsewhere. Ollama keeps the model in memory for a few minutes; `ollama stop medgemma2:26b` releases it.
+`process` and `watch` write into the current directory: `io/output/P1..P4/`, `io/review_queue/`, `data/audit.jsonl` and `data/state.db`. Use `--base-dir` to put them elsewhere. Ollama keeps the model in memory for a few minutes; `ollama stop medgemma2:26b` releases it.
 
 Use of MedGemma is subject to the [Health AI Developer Foundations terms of use](https://developers.google.com/health-ai-developer-foundations/terms), which you must accept separately. This repository does not include the model.
 

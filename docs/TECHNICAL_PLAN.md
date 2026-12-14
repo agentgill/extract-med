@@ -13,7 +13,7 @@
 - **Prompt-delimiter defence.** Document text and filenames are stripped of anything imitating the prompt's fence markup, and such referrals are forced to review.
 - **Retries.** Model calls retry when the local runtime is unreachable, for example while it restarts.
 - **The LiteRT-LM runtime described below was never tested.** Only Ollama has been used.
-- **Document folders moved under `io/`.** `inbound_referrals/`, `processing/`, `output/` and `review_queue/` now sit in `io/`; the plan shows them at the top level.
+- **Document folders moved under `io/`.** `inbound_referrals/`, `processing/`, `output/` and `review_queue/` now sit in `io/`, and the audit log is `data/audit.jsonl`; the plan shows the folders at the top level and the log in `logs/`.
 - **Benchmarks.** Three synthetic case sets and a stability run exist; see [`docs/results/`](results/README.md).
 
 ---
