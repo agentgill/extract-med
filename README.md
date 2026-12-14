@@ -24,7 +24,7 @@ A research prototype that reads a medical referral letter on your own computer, 
 | P3 | Semi-urgent outpatient review | 2 to 4 weeks |
 | P4 | Routine | Standard queue |
 
-The tier definitions are in [`config/triage_criteria.yaml`](config/triage_criteria.yaml) and can be edited.
+The tier definitions are in [`config/triage_criteria.yaml`](config/triage_criteria.yaml) and can be edited. They are a general outpatient set; a clinic can supply its own file with `--criteria PATH` or the `REFERRAL_CRITERIA` environment variable. The criteria have a large effect on the tiers, so a specialty clinic should not rely on the general file.
 
 ## What a summary looks like
 
@@ -97,7 +97,7 @@ referral-triage watch          # watches io/inbound_referrals/ until stopped
 referral-triage worklist --open   # rebuild and open the reviewer worklist page
 ```
 
-`process` and `watch` write into the current directory: `io/output/P1..P4/`, `io/review_queue/`, `data/audit.jsonl` and `data/state.db`. Use `--base-dir` to put them elsewhere. Ollama keeps the model in memory for a few minutes; `ollama stop medgemma2:26b` releases it.
+`process` and `watch` write into the current directory: `io/output/P1..P4/`, `io/review_queue/`, `data/audit.jsonl` and `data/state.db`. Use `--base-dir` to put them elsewhere. Use `--criteria my_clinic.yaml` to triage against a different criteria file; it must keep the rule IDs the safety checks refer to, and the program says which are missing if it does not. Ollama keeps the model in memory for a few minutes; `ollama stop medgemma2:26b` releases it.
 
 Use of MedGemma is subject to the [Health AI Developer Foundations terms of use](https://developers.google.com/health-ai-developer-foundations/terms), which you must accept separately. This repository does not include the model.
 

@@ -12,6 +12,11 @@ import yaml
 from referral_triage.schemas import REVIEW_CONFIDENCE_FLOOR
 
 
+def _criteria_path_from_env() -> Path | None:
+    value = os.environ.get("REFERRAL_CRITERIA", "").strip()
+    return Path(value).expanduser() if value else None
+
+
 @dataclass(frozen=True)
 class Settings:
     """Runtime settings for the local referral triage pipeline."""
@@ -20,6 +25,7 @@ class Settings:
     model_name: str = field(
         default_factory=lambda: os.environ.get("REFERRAL_MODEL", "medgemma2:26b")
     )
+    criteria_path: Path | None = field(default_factory=_criteria_path_from_env)
     llm_base_url: str = field(
         default_factory=lambda: os.environ.get(
             "REFERRAL_LLM_BASE_URL", "http://localhost:11434/v1"
@@ -48,6 +54,9 @@ class Settings:
 
     @property
     def config_path(self) -> Path:
+        """Triage criteria file: `criteria_path` when set, otherwise the one under `config/`."""
+        if self.criteria_path is not None:
+            return self.criteria_path
         return self.base_dir / "config" / "triage_criteria.yaml"
 
     @property

@@ -99,6 +99,12 @@ def cli(argv: list[str] | None = None) -> None:
     parser.add_argument("--base-dir", type=Path, default=Path.cwd(), help="Workspace root directory")
     parser.add_argument("--model", type=str, default=None, help="Override local model name")
     parser.add_argument("--base-url", type=str, default=None, help="Override OpenAI-compatible base URL")
+    parser.add_argument(
+        "--criteria",
+        type=Path,
+        default=None,
+        help="Triage criteria YAML to use instead of config/triage_criteria.yaml (or set REFERRAL_CRITERIA)",
+    )
 
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("watch", help="Watch io/inbound_referrals/ continuously")
@@ -121,7 +127,10 @@ def cli(argv: list[str] | None = None) -> None:
         base_dir=args.base_dir,
         model_name=args.model or default_settings.model_name,
         llm_base_url=args.base_url or default_settings.llm_base_url,
+        criteria_path=args.criteria.expanduser() if args.criteria else default_settings.criteria_path,
     )
+    if settings.criteria_path is not None and not settings.criteria_path.is_file():
+        parser.error(f"triage criteria file not found: {settings.criteria_path}")
 
     if args.command == "health":
         sys.exit(_check_runtime_health(settings))

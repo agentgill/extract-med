@@ -341,3 +341,54 @@ def test_summary_review_priority_matches_tier_when_second_opinion_agrees_or_is_a
     for second_tier in ("P3", "P4", None):
         header = render_markdown_summary(_summary_result("P3", second_tier)).split("## Clinical Justification")[0]
         assert "**Review Priority:** `P3`\n" in header
+
+
+def test_custom_criteria_file_replaces_the_default(isolated_settings: Settings, tmp_path: Path) -> None:
+    import dataclasses
+
+    import yaml
+
+    criteria = yaml.safe_load(isolated_settings.config_path.read_text(encoding="utf-8"))
+    criteria["version"] = "site-specific-1"
+    custom = tmp_path / "elsewhere" / "site_criteria.yaml"
+    custom.parent.mkdir()
+    custom.write_text(yaml.safe_dump(criteria), encoding="utf-8")
+    settings = dataclasses.replace(isolated_settings, criteria_path=custom)
+
+    assert settings.config_path == custom
+    pipeline = ReferralPipeline(settings=settings, agent=_make_stub_agent(_routine_decision("stable")))
+    assert pipeline.criteria["version"] == "site-specific-1"
+
+
+def test_custom_criteria_missing_safety_rule_ids_is_rejected(isolated_settings: Settings, tmp_path: Path) -> None:
+    import dataclasses
+
+    import pytest
+    import yaml
+
+    criteria = yaml.safe_load(isolated_settings.config_path.read_text(encoding="utf-8"))
+    criteria["rules"]["P1"]["triggers"] = [t for t in criteria["rules"]["P1"]["triggers"] if t["rule_id"] != "P1_RESP"]
+    custom = tmp_path / "site_criteria.yaml"
+    custom.write_text(yaml.safe_dump(criteria), encoding="utf-8")
+    settings = dataclasses.replace(isolated_settings, criteria_path=custom)
+
+    with pytest.raises(ValueError, match="P1_RESP"):
+        ReferralPipeline(settings=settings, agent=_make_stub_agent(_routine_decision("stable")))
+
+
+def test_criteria_path_comes_from_environment(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("REFERRAL_CRITERIA", raising=False)
+    assert Settings(base_dir=tmp_path).config_path == tmp_path / "config" / "triage_criteria.yaml"
+    monkeypatch.setenv("REFERRAL_CRITERIA", str(tmp_path / "site.yaml"))
+    assert Settings(base_dir=tmp_path).config_path == tmp_path / "site.yaml"
+
+
+def test_cli_rejects_a_missing_criteria_file(tmp_path: Path, capsys) -> None:
+    import pytest
+
+    from referral_triage.main import cli
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli(["--base-dir", str(tmp_path), "--criteria", str(tmp_path / "nope.yaml"), "health"])
+    assert excinfo.value.code == 2
+    assert "triage criteria file not found" in capsys.readouterr().err
