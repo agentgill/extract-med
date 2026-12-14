@@ -392,3 +392,44 @@ def test_cli_rejects_a_missing_criteria_file(tmp_path: Path, capsys) -> None:
         cli(["--base-dir", str(tmp_path), "--criteria", str(tmp_path / "nope.yaml"), "health"])
     assert excinfo.value.code == 2
     assert "triage criteria file not found" in capsys.readouterr().err
+
+
+def test_custom_red_flag_file_replaces_the_default(isolated_settings: Settings, tmp_path: Path) -> None:
+    import dataclasses
+
+    assert ReferralPipeline(settings=isolated_settings, agent=_make_stub_agent(_routine_decision("stable"))).red_flag_rules
+    empty = tmp_path / "no_red_flags.yaml"
+    empty.write_text('version: "none"\nred_flags: []\n', encoding="utf-8")
+    settings = dataclasses.replace(isolated_settings, red_flags_file=empty)
+
+    assert settings.red_flags_path == empty
+    pipeline = ReferralPipeline(settings=settings, agent=_make_stub_agent(_routine_decision("stable")))
+    assert not pipeline.red_flag_rules
+
+
+def test_specialty_criteria_need_only_guardrail_rule_ids_without_red_flags(isolated_settings: Settings, tmp_path: Path) -> None:
+    import dataclasses
+
+    import pytest
+    import yaml
+
+    criteria = yaml.safe_load(isolated_settings.config_path.read_text(encoding="utf-8"))
+    for tier in criteria["rules"].values():
+        tier["triggers"] = [t for t in tier["triggers"] if t["rule_id"] in {"P1_CARDIO", "P1_RESP", "P1_SEPSIS"}]
+    custom = tmp_path / "site_criteria.yaml"
+    custom.write_text(yaml.safe_dump(criteria), encoding="utf-8")
+    empty = tmp_path / "no_red_flags.yaml"
+    empty.write_text('version: "none"\nred_flags: []\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="P2_ONCO"):
+        ReferralPipeline(settings=dataclasses.replace(isolated_settings, criteria_path=custom), agent=_make_stub_agent(_routine_decision("stable")))
+    ReferralPipeline(
+        settings=dataclasses.replace(isolated_settings, criteria_path=custom, red_flags_file=empty),
+        agent=_make_stub_agent(_routine_decision("stable")),
+    )
+
+
+def test_shipped_example_red_flag_file_is_valid_and_empty() -> None:
+    from referral_triage.config import load_red_flags
+
+    assert load_red_flags(Path(__file__).resolve().parent.parent / "config" / "examples" / "no_red_flags.yaml") == []

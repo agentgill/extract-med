@@ -12,9 +12,17 @@ import yaml
 from referral_triage.schemas import REVIEW_CONFIDENCE_FLOOR
 
 
-def _criteria_path_from_env() -> Path | None:
-    value = os.environ.get("REFERRAL_CRITERIA", "").strip()
+def _path_from_env(name: str) -> Path | None:
+    value = os.environ.get(name, "").strip()
     return Path(value).expanduser() if value else None
+
+
+def _criteria_path_from_env() -> Path | None:
+    return _path_from_env("REFERRAL_CRITERIA")
+
+
+def _red_flags_file_from_env() -> Path | None:
+    return _path_from_env("REFERRAL_RED_FLAGS")
 
 
 @dataclass(frozen=True)
@@ -26,6 +34,7 @@ class Settings:
         default_factory=lambda: os.environ.get("REFERRAL_MODEL", "medgemma2:26b")
     )
     criteria_path: Path | None = field(default_factory=_criteria_path_from_env)
+    red_flags_file: Path | None = field(default_factory=_red_flags_file_from_env)
     llm_base_url: str = field(
         default_factory=lambda: os.environ.get(
             "REFERRAL_LLM_BASE_URL", "http://localhost:11434/v1"
@@ -61,6 +70,9 @@ class Settings:
 
     @property
     def red_flags_path(self) -> Path:
+        """Red-flag rules file: `red_flags_file` when set, otherwise the one under `config/`."""
+        if self.red_flags_file is not None:
+            return self.red_flags_file
         return self.base_dir / "config" / "red_flags.yaml"
 
     @property

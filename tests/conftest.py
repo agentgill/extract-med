@@ -57,7 +57,8 @@ def isolated_settings(tmp_path: Path) -> Settings:
         debounce_interval_seconds=0.05,
         debounce_stable_checks=2,
         enable_macos_notifications=False,
-        criteria_path=None,  # ignore REFERRAL_CRITERIA from the developer's shell
+        criteria_path=None,  # ignore REFERRAL_CRITERIA and REFERRAL_RED_FLAGS from the developer's shell
+        red_flags_file=None,
         enable_second_opinion=False,  # tests that need it pass a stub agent
         llm_connection_retry_wait_seconds=0.0,
     )

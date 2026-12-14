@@ -1,0 +1,66 @@
+# EXAMPLE triage criteria for an outpatient cardiology clinic.
+#
+# This file is an EXAMPLE for software testing. It was written from general
+# knowledge of public guidelines (ESC, ACC/AHA, NICE).
+# It was NOT written or reviewed by a clinician.
+# It MUST NOT be used for patient care.
+#
+# Usage:
+#   referral-triage --criteria config/examples/cardiology_criteria.yaml
+#
+# P1_CARDIO, P1_RESP and P1_SEPSIS must stay: the vital-sign guardrails refer to them.
+version: "example-cardiology-0.1"
+specialty: "Outpatient Cardiology Referral (EXAMPLE, not clinically validated)"
+rules:
+  P1:
+    description: "Emergency / Immediate Intervention Required"
+    target_timeframe: "Immediate / Same Day"
+    triggers:
+      - rule_id: "P1_CARDIO"
+        condition: "Suspected acute coronary syndrome: ongoing or recurrent chest pain at rest within 72 hours, chest pain with diaphoresis, haemodynamic instability, new ischaemic ECG changes or raised troponin; or suspected aortic dissection or cardiac tamponade"
+      - rule_id: "P1_RESP"
+        condition: "Severe respiratory distress, acute pulmonary oedema, suspected pulmonary embolism with instability, or SpO2 < 90% on room air"
+      - rule_id: "P1_SEPSIS"
+        condition: "Suspected severe infection with haemodynamic compromise or altered mental state, including suspected infective endocarditis with fever and a new murmur, embolic signs or heart failure"
+      - rule_id: "P1_ARRHYTHMIA"
+        condition: "Arrhythmia with instability or high risk of arrest: sustained ventricular tachycardia, complete or Mobitz II heart block, pauses over 3 seconds with symptoms, or any tachyarrhythmia with hypotension, chest pain, syncope or heart failure"
+      - rule_id: "P1_SYNCOPE"
+        condition: "Syncope with high-risk features in the last days: during exertion or while supine, preceded by chest pain or palpitations, with injury and no prodrome, or with a severely abnormal ECG or known severe structural heart disease"
+  P2:
+    description: "Urgent Outpatient Review"
+    target_timeframe: "Within 24 to 72 hours"
+    triggers:
+      - rule_id: "P2_CHEST_PAIN"
+        condition: "New-onset or rapidly worsening exertional chest pain (crescendo angina, falling exercise threshold over days to weeks) that settles with rest, with no pain at rest in the last 72 hours and no acute ECG changes"
+      - rule_id: "P2_HEART_FAILURE"
+        condition: "New or decompensating heart failure without respiratory distress: breathlessness on minimal exertion, orthopnoea or rapid weight gain over days to weeks, very high natriuretic peptide (for example NT-proBNP above 2000 ng/L), or newly found LVEF below 35%"
+      - rule_id: "P2_ARRHYTHMIA"
+        condition: "Symptomatic but haemodynamically stable arrhythmia needing prompt control: new atrial fibrillation or flutter with resting rate above 110 or onset within 48 hours, non-sustained ventricular tachycardia, or pre-excitation (WPW) with palpitations"
+      - rule_id: "P2_SYNCOPE"
+        condition: "Unexplained syncope or recurrent pre-syncope with intermediate-risk features but none of the P1 features: abnormal ECG such as bifascicular block or long QT, known structural heart disease, or family history of sudden cardiac death under 40"
+      - rule_id: "P2_VALVE_STRUCTURAL"
+        condition: "Severe valve or structural disease with symptoms: known or suspected severe aortic stenosis with exertional chest pain, pre-syncope or breathlessness, new severe regurgitation, prosthetic valve dysfunction, or suspected cardiomyopathy with worsening symptoms"
+  P3:
+    description: "Semi-Urgent Outpatient Review"
+    target_timeframe: "Within 2 to 4 weeks"
+    triggers:
+      - rule_id: "P3_STABLE_ANGINA"
+        condition: "Stable exertional chest pain present for more than a month with predictable threshold and no recent worsening, or atypical chest pain in a patient with significant cardiovascular risk factors needing diagnostic testing"
+      - rule_id: "P3_HEART_FAILURE_ARRHYTHMIA"
+        condition: "Suspected heart failure with moderately raised natriuretic peptide and stable exertional breathlessness, known heart failure needing therapy optimisation, or rate-controlled atrial fibrillation or recurrent palpitations with ongoing symptoms and no syncope"
+      - rule_id: "P3_VALVE_MURMUR"
+        condition: "New murmur with mild exertional symptoms, or moderate to severe valve disease on echocardiography that is asymptomatic or minimally symptomatic and needs a plan for surveillance or intervention"
+      - rule_id: "P3_HYPERTENSION"
+        condition: "Resistant hypertension (above target on three drugs), sustained blood pressure of 180/120 mmHg or above without acute target-organ damage, suspected secondary hypertension, or hypertension in a patient under 40"
+  P4:
+    description: "Routine Outpatient Scheduling"
+    target_timeframe: "Standard queue"
+    triggers:
+      - rule_id: "P4_INCIDENTAL"
+        condition: "Asymptomatic incidental findings: isolated ectopic beats, first-degree AV block, right bundle branch block, mild valve disease, or a soft systolic murmur with a normal ECG and no symptoms"
+      - rule_id: "P4_PREVENTION"
+        condition: "Asymptomatic cardiovascular risk assessment and prevention: lipid disorders including suspected familial hypercholesterolaemia, statin intolerance, family history screening, or well-controlled hypertension needing advice only"
+      - rule_id: "P4_SURVEILLANCE"
+        condition: "Routine surveillance of stable known disease with no change in symptoms: periodic echocardiography for mild to moderate valve disease, stable heart failure, device or post-procedure follow-up, or pre-operative assessment before non-urgent surgery"
+      - rule_id: "P4_STABLE"
+        condition: "Long-standing unchanged symptoms already investigated with normal results, such as benign palpitations or vasovagal syncope with clear triggers, non-urgent second opinions, or medication reviews"

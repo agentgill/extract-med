@@ -105,6 +105,12 @@ def cli(argv: list[str] | None = None) -> None:
         default=None,
         help="Triage criteria YAML to use instead of config/triage_criteria.yaml (or set REFERRAL_CRITERIA)",
     )
+    parser.add_argument(
+        "--red-flags",
+        type=Path,
+        default=None,
+        help="Red-flag rules YAML to use instead of config/red_flags.yaml (or set REFERRAL_RED_FLAGS)",
+    )
 
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("watch", help="Watch io/inbound_referrals/ continuously")
@@ -128,9 +134,12 @@ def cli(argv: list[str] | None = None) -> None:
         model_name=args.model or default_settings.model_name,
         llm_base_url=args.base_url or default_settings.llm_base_url,
         criteria_path=args.criteria.expanduser() if args.criteria else default_settings.criteria_path,
+        red_flags_file=args.red_flags.expanduser() if args.red_flags else default_settings.red_flags_file,
     )
     if settings.criteria_path is not None and not settings.criteria_path.is_file():
         parser.error(f"triage criteria file not found: {settings.criteria_path}")
+    if settings.red_flags_file is not None and not settings.red_flags_file.is_file():
+        parser.error(f"red-flag rules file not found: {settings.red_flags_file}")
 
     if args.command == "health":
         sys.exit(_check_runtime_health(settings))

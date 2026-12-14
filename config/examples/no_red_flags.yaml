@@ -1,0 +1,9 @@
+# An empty red-flag rule set. Use it with a criteria file for another specialty,
+# where the general rules in config/red_flags.yaml do not apply:
+#
+#   referral-triage --criteria my_clinic.yaml --red-flags config/examples/no_red_flags.yaml ...
+#
+# With no red-flag rules, human review still comes from the second opinion,
+# the vital-sign rules and the citation checks.
+version: "none"
+red_flags: []
