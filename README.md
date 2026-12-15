@@ -1,6 +1,6 @@
 # Local Medical Referral Triage (proof of concept)
 
-A research prototype that reads a medical referral letter on your own computer, pulls out the clinical details, and suggests a priority from P1 (emergency) to P4 (routine) for a clinician to check. It runs fully offline with the MedGemma 2 model through Ollama. No referral content leaves the machine.
+A research prototype that reads a medical referral letter on your own computer, pulls out the clinical details, and suggests a priority from P1 (emergency) to P4 (routine) for a clinician to check. It runs fully offline with Google's [MedGemma](https://developers.google.com/health-ai-developer-foundations/medgemma) 2 model through Ollama. No referral content leaves the machine.
 
 > **This is not a medical device and must not be used for patient care.**
 > It is a proof of concept. It has only been tested on synthetic (invented) referral letters, the "correct" priorities in those tests were assigned by software and have not been validated by a clinician, and the model gives a priority that is too low for roughly 1 referral in 16. Every output is a suggestion that a qualified clinician must verify.
